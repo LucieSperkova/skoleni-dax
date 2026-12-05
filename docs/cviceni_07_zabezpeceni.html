@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Zabezpečení dat — Cvičení</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu cvičení, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">Cvičení 7 / 7 · ke kapitole 9</div>
+      <h1>Zabezpečení dat: RLS</h1>
+      <div class="hero-subtitle">Role se statickým filtrem podle země, dynamické RLS přes mapovací tabulku uživatelů a testování rolí v Power BI Desktopu.</div>
+      <div class="hero-meta"><span>⏱ cca 30–45 minut</span><span>🗄️ GOC644_cviceni.pbix z cvičení 6</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>V tomto cvičení</h3>
+      <ul>
+        <li>vytvoříte role se statickým filtrem na dimenzi a otestujete je funkcí <em>Zobrazit jako</em>,</li>
+        <li>ověříte, že RLS platí i pro míry s <code>ALL</code>,</li>
+        <li>postavíte dynamické RLS nad mapovací tabulkou s <code>USERPRINCIPALNAME ()</code>,</li>
+        <li>v bonusu nastavíte, aby vedoucí viděl celý svůj tým.</li>
+      </ul>
+    </div>
+
+    <div class="callout info"><div class="callout-icon">ℹ️</div><div>Role se spravují na kartě Modelování tlačítkem <em>Spravovat role</em>, testují tlačítkem <em>Zobrazit jako</em> (<a href="kapitola_09_zabezpeceni.html#sec-rls">kapitola 9.2</a>). V Desktopu role uživatele neomezují, platí až po publikování do služby. V Desktopu je jen vyzkoušíte.</div></div>
+
+    <!-- 1 -->
+    <div class="section" id="sec-staticke" data-toc="Statické role">
+      <div class="section-header"><div class="section-num">1</div><h2>Statické role</h2></div>
+
+      <div class="task" id="ukol-7-1">
+        <div class="task-title"><span class="task-num">Úkol 7.1</span>Role Austrálie</div>
+        <p>Vytvořte roli <strong>Australia</strong>, která uvidí jen prodeje zákazníkům z Austrálie. Na kterou tabulku filtr patří? Roli otestujte: kolik ukáže karta s <code>Total Sales</code> a kolik je zákazníků?</p>
+        <div class="check-value"><strong>Kontrola:</strong> Total Sales 9 061 000,58; Customers 3 591</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="role Australia, filtr na tabulce DimGeography"><pre>
+[EnglishCountryRegionName] = "Australia"
+</pre></div>
+          <p>Filtr patří na dimenzi <code>DimGeography</code>. Relacemi se šíří do <code>DimCustomer</code> a odtud do prodejů (<a href="kapitola_09_zabezpeceni.html#sec-filtr">kapitola 9.3</a>). Filtr přímo na faktové tabulce by se musel vyhodnotit pro každý z 60 398 řádků a do dimenzí by se nedostal.</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-7-2">
+        <div class="task-title"><span class="task-num">Úkol 7.2</span>Role Evropa</div>
+        <p>Vytvořte roli <strong>Europe</strong> pro Německo, Francii a Spojené království jedním filtrem. Kolik jsou tržby v této roli?</p>
+        <div class="check-value"><strong>Kontrola:</strong> Total Sales 8 930 042,26</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="role Europe, filtr na tabulce DimGeography"><pre>
+[EnglishCountryRegionName] IN { "Germany", "France", "United Kingdom" }
+</pre></div>
+          <p>Operátor <code>IN</code> nahradí tři podmínky spojené přes <code>||</code>. Kdo je ve dvou rolích současně, vidí sjednocení obou: uživatel v rolích Australia i Europe uvidí čtyři země.</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-7-3">
+        <div class="task-title"><span class="task-num">Úkol 7.3</span>RLS a míry s ALL</div>
+        <p>V roli Australia zobrazte míry <code>% of All Products</code> a <code>Sales USA</code> z cvičení 3 v matici podle kategorií. Zruší <code>ALL</code> nebo filtr na USA zabezpečení?</p>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">Nezruší. <code>Sales USA</code> je v roli Australia prázdná a <code>% of All Products</code> počítá podíl jen z australských tržeb. Filtr role se použije dřív než jakýkoli výpočet a <code>ALL</code> ani <code>CALCULATE</code> ho nedokážou odstranit. Data, která uživatel nesmí vidět, pro něj v modelu prostě nejsou.</div>
+      </div>
+    </div>
+
+    <!-- 2 -->
+    <div class="section" id="sec-dynamicke" data-toc="Dynamické RLS">
+      <div class="section-header"><div class="section-num">2</div><h2>Dynamické RLS přes mapovací tabulku</h2></div>
+      <p>Statických rolí by bylo potřeba tolik, kolik je kombinací zemí. S mapovací tabulkou stačí jedna role a přístupy se spravují daty (<a href="kapitola_09_zabezpeceni.html#sec-mapovani">kapitola 9.4</a>).</p>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Tabulka Security</strong>Domů › Zadat data. Vytvořte tabulku <code>Security</code> se sloupci <code>Login</code> a <code>Country</code> a třemi řádky: <code>anna@firma.cz</code> – United States, <code>petr@firma.cz</code> – Germany, <code>petr@firma.cz</code> – France.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Bez relace</strong>Tabulku s modelem nepropojujte a skryjte ji. Filtr role si z ní hodnoty vyhledá sám.</div></div>
+
+      <div class="task" id="ukol-7-4">
+        <div class="task-title"><span class="task-num">Úkol 7.4</span>Jedna role pro všechny</div>
+        <p>Vytvořte roli <strong>Obchodníci</strong> s filtrem na <code>DimGeography</code>, který pustí jen země přihlášeného uživatele podle tabulky <code>Security</code>. Petr má dvě země, takže <code>LOOKUPVALUE</code> nestačí. Otestujte roli jako oba uživatele.</p>
+        <div class="check-value"><strong>Kontrola:</strong> anna@firma.cz 9 389 789,51; petr@firma.cz 5 538 330,05; jiný uživatel nic</div>
+        <button class="hint-toggle" type="button">Zobrazit nápovědu</button>
+        <div class="hint-content">Uživatele nasimulujete v dialogu <em>Zobrazit jako</em>: zaškrtněte <em>Jiný uživatel</em>, napište jeho login a zaškrtněte i roli Obchodníci. Bez zaškrtnuté role by se filtr nepoužil.</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="role Obchodníci, filtr na tabulce DimGeography"><pre>
+[EnglishCountryRegionName] IN
+    CALCULATETABLE (
+        VALUES ( Security[Country] ),
+        Security[Login] = USERPRINCIPALNAME ()
+    )
+</pre></div>
+          <p><code>CALCULATETABLE</code> vrátí seznam zemí, které má přihlášený uživatel v tabulce <code>Security</code>, a <code>IN</code> ponechá jen tyto země. Uživatel, který v tabulce není, dostane prázdný seznam a neuvidí nic. Přidat nového obchodníka znamená přidat řádek do tabulky. Role ani model se nemění.</p>
+        </div>
+      </div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>V praxi tabulku <code>Security</code> nezadávejte ručně do modelu, ale načtěte ji ze zdroje, který spravuje někdo odpovědný za přístupy. Login musí přesně odpovídat UPN uživatele v Microsoft Entra ID.</div></div>
+    </div>
+
+    <!-- 3 -->
+    <div class="section" id="sec-tym" data-toc="Bonus: vedoucí a tým">
+      <div class="section-header"><div class="section-num">3</div><h2>Bonus: vedoucí vidí svůj tým <span class="badge-adv">Pokročilé</span></h2></div>
+      <p>Organizační strukturu z <a href="cviceni_04_hierarchie.html#sec-path">cvičení 4</a> lze použít i pro zabezpečení: vedoucí uvidí sebe a všechny své podřízené na nižších úrovních.</p>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Doplňte e-mail</strong>V Power Query přidejte do <code>DimEmployee</code> sloupec <code>EmailAddress</code>.</div></div>
+
+      <div class="task" id="ukol-7-5">
+        <div class="task-title"><span class="task-num">Úkol 7.5</span>Role Vedoucí</div>
+        <p>Vytvořte roli <strong>Vedoucí</strong> s filtrem na <code>DimEmployee</code>, který ponechá zaměstnance, v jejichž cestě <code>Path</code> je přihlášený uživatel. Otestujte ji jako <code>peter0@adventure-works.com</code> a <code>brian3@adventure-works.com</code> s mírou <code>COUNTROWS ( DimEmployee )</code>.</p>
+        <div class="check-value"><strong>Kontrola:</strong> Peter Krebs vidí 202 řádků, Brian Welcker 18</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="role Vedoucí, filtr na tabulce DimEmployee"><pre>
+VAR CurrentEmployee =
+    LOOKUPVALUE (
+        DimEmployee[EmployeeKey],
+        DimEmployee[EmailAddress], USERPRINCIPALNAME (),
+        DimEmployee[Status], "Current"
+    )
+RETURN
+    PATHCONTAINS ( DimEmployee[Path], CurrentEmployee )
+</pre></div>
+          <p><code>PATHCONTAINS</code> vrátí TRUE pro každého, v jehož cestě od generálního ředitele je klíč přihlášeného vedoucího, tedy pro něj samého a všechny pod ním. Podmínka na <code>Status</code> je nutná: některé osoby jsou v tabulce dvakrát (historie) a <code>LOOKUPVALUE</code> by bez ní pro ně vrátil chybu (<a href="kapitola_09_zabezpeceni.html#sec-mapovani">kapitola 9.4</a>).</p>
+        </div>
+      </div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Uložte soubor</strong>Soubor › Uložit. Tím jsou cvičení ke GOC644 hotová.</div></div>
+    </div>
+
+    <!-- Kontrolní seznam -->
+    <div class="section" id="sec-hotovo" data-toc="Kontrolní seznam">
+      <div class="section-header"><div class="section-num">✔</div><h2>Kontrolní seznam</h2></div>
+      <div class="summary">
+        <h3>Cvičení je hotové, když</h3>
+        <ul>
+          <li>model má role Australia a Europe s filtrem na <code>DimGeography</code> a jejich tržby sedí s kontrolními čísly,</li>
+          <li>víte, že <code>ALL</code> ani <code>CALCULATE</code> filtr role neobejdou,</li>
+          <li>role Obchodníci filtruje podle skryté tabulky <code>Security</code> a funguje pro uživatele s jednou i více zeměmi,</li>
+          <li>roli jste otestovali přes <em>Zobrazit jako</em> se zaškrtnutou rolí i jiným uživatelem.</li>
+        </ul>
+      </div>
+      <div class="callout key"><div class="callout-icon">👋</div><div><strong>Hotovo.</strong> Prošli jste všech sedm cvičení. Soubor <code>GOC644_cviceni.pbix</code> si nechte: najdete v něm vzorová řešení k celému kurzu.</div></div>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

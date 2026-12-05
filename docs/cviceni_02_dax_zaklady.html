@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Základy DAX — Cvičení</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu cvičení, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">Cvičení 2 / 7 · ke kapitolám 1 a 3</div>
+      <h1>Základy DAX: sloupce a míry</h1>
+      <div class="hero-subtitle">Počítané sloupce s textem a podmínkami, tabulka měr a základní míry pro tržby, náklady, zisk a počty objednávek. Na mírách z tohoto cvičení stavějí všechna další.</div>
+      <div class="hero-meta"><span>⏱ cca 45–60 minut</span><span>🗄️ GOC644_cviceni.pbix z cvičení 1</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>V tomto cvičení</h3>
+      <ul>
+        <li>napíšete počítané sloupce se spojováním textu, <code>IF</code> a <code>SWITCH ( TRUE () )</code>,</li>
+        <li>na příkladu zisku porovnáte počítaný sloupec a míru,</li>
+        <li>založíte tabulku měr a napíšete základní míry s <code>SUM</code>, <code>COUNTROWS</code>, <code>DISTINCTCOUNT</code> a <code>DIVIDE</code>,</li>
+        <li>vyzkoušíte iterátor <code>SUMX</code> a výsledky ověříte v matici,</li>
+        <li>spočítáte věk zákazníka, seřadíte kategorie a vytvoříte počítané tabulky s <code>DATATABLE</code> a <code>TOPN</code>.</li>
+      </ul>
+    </div>
+
+    <div class="callout info"><div class="callout-icon">ℹ️</div><div>Otevřete soubor <code>GOC644_cviceni.pbix</code> z <a href="cviceni_01_model.html">cvičení 1</a>. Počítaný sloupec přidáte v zobrazení tabulky tlačítkem <em>Nový sloupec</em>, míru tlačítkem <em>Nová míra</em>. Kód z řešení můžete zkopírovat tlačítkem <em>Kopírovat</em>, ale zkuste ho nejdřív napsat sami.</div></div>
+
+    <!-- 1 -->
+    <div class="section" id="sec-sloupce" data-toc="Počítané sloupce">
+      <div class="section-header"><div class="section-num">1</div><h2>Počítané sloupce</h2></div>
+      <p>Počítaný sloupec se spočítá pro každý řádek tabulky při načtení dat a dá se použít jako filtr, v řádcích vizuálu nebo v průřezu (<a href="kapitola_03_sloupce_miry.html">kapitola 3</a>).</p>
+
+      <div class="task" id="ukol-2-1">
+        <div class="task-title"><span class="task-num">Úkol 2.1</span>Celé jméno zákazníka</div>
+        <p>V tabulce <code>DimCustomer</code> vytvořte sloupec <code>CustomerFullName</code> ve tvaru „Jméno Příjmení“.</p>
+        <div class="check-value"><strong>Kontrola:</strong> zákazník s CustomerKey 11000 je Jon Yang</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="počítaný sloupec v DimCustomer"><pre>
+CustomerFullName =
+DimCustomer[FirstName] &amp; " " &amp; DimCustomer[LastName]
+</pre></div>
+          <p>Operátor <code>&amp;</code> spojuje text (<a href="kapitola_01_uvod.html">kapitola 1</a>). Totéž zapíšete funkcí <code>CONCATENATE</code>, ta ale spojí jen dva argumenty.</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-2-2">
+        <div class="task-title"><span class="task-num">Úkol 2.2</span>Pohlaví česky</div>
+        <p>Sloupec <code>DimCustomer[Gender]</code> obsahuje kódy <code>M</code> a <code>F</code>. Vytvořte sloupec <code>Pohlaví</code> s hodnotami „Muž“ a „Žena“ a pro jakoukoli jinou hodnotu „Neuvedeno“.</p>
+        <div class="check-value"><strong>Kontrola:</strong> 9 351 mužů a 9 133 žen</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="počítaný sloupec v DimCustomer"><pre>
+Pohlaví =
+SWITCH (
+    DimCustomer[Gender],
+    "M", "Muž",
+    "F", "Žena",
+    "Neuvedeno"
+)
+</pre></div>
+          <p>Se dvěma hodnotami by stačil i vnořený <code>IF</code>, <code>SWITCH</code> je ale čitelnější a snadno se rozšíří (<a href="kapitola_01_uvod.html#sec-if">kapitola 1.13</a>).</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-2-3">
+        <div class="task-title"><span class="task-num">Úkol 2.3</span>Cenové pásmo produktu</div>
+        <p>V tabulce <code>DimProduct</code> vytvořte sloupec <code>PriceBand</code> podle ceníkové ceny <code>ListPrice</code>: pod 100 „Nízká“, pod 500 „Střední“, jinak „Vysoká“. Produkty bez ceny mají dostat „Bez ceny“. Kolik produktů je v jednotlivých pásmech?</p>
+        <div class="check-value"><strong>Kontrola:</strong> Nízká 113, Střední 89, Vysoká 193, Bez ceny 211 (celkem 606)</div>
+        <button class="hint-toggle" type="button">Zobrazit nápovědu</button>
+        <div class="hint-content">Použijte <code>SWITCH ( TRUE (), … )</code>: podmínky se vyhodnocují postupně a vrátí se výsledek první pravdivé. Pozor na pořadí. <code>BLANK ()</code> se při porovnání s číslem chová jako 0, takže prázdná cena je „menší než 100“. Kontrolu na prázdnou hodnotu proto dejte na první místo.</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="počítaný sloupec v DimProduct"><pre>
+PriceBand =
+SWITCH (
+    TRUE (),
+    ISBLANK ( DimProduct[ListPrice] ), "Bez ceny",
+    DimProduct[ListPrice] &lt; 100, "Nízká",
+    DimProduct[ListPrice] &lt; 500, "Střední",
+    "Vysoká"
+)
+</pre></div>
+          <p>Bez první podmínky by všech 211 produktů bez ceny spadlo do pásma „Nízká“ (324 místo 113). Počet produktů ověříte tabulkou se sloupcem <code>PriceBand</code> a mírou <code>COUNTROWS ( DimProduct )</code>, nebo v zobrazení tabulky filtrem na sloupci.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2 -->
+    <div class="section" id="sec-sloupec-mira" data-toc="Sloupec, nebo míra?">
+      <div class="section-header"><div class="section-num">2</div><h2>Zisk: sloupec, nebo míra?</h2></div>
+
+      <div class="task" id="ukol-2-4">
+        <div class="task-title"><span class="task-num">Úkol 2.4</span>Zisk dvakrát</div>
+        <p>Spočítejte zisk (tržby minus náklady) dvěma způsoby: jako počítaný sloupec <code>Profit</code> v tabulce <code>FactInternetSales</code> a jako míru. Oba výsledky dejte do karty. Který způsob je lepší a proč?</p>
+        <div class="check-value"><strong>Kontrola:</strong> zisk celkem 12 080 883,65</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="počítaný sloupec v FactInternetSales"><pre>
+Profit =
+FactInternetSales[SalesAmount] - FactInternetSales[TotalProductCost]
+</pre></div>
+          <div class="code-block" data-title="míra"><pre>
+Profit Measure =
+SUM ( FactInternetSales[SalesAmount] )
+    - SUM ( FactInternetSales[TotalProductCost] )
+</pre></div>
+          <p>Výsledek je stejný, lepší je ale míra. Sloupec zabere paměť v každém z 60 398 řádků a přepočítá se při každé aktualizaci. Míra se počítá až při dotazu a nic neukládá. Sloupec se vyplatí jen tehdy, když podle hodnoty potřebujete filtrovat nebo seskupovat (<a href="kapitola_03_sloupce_miry.html">kapitola 3</a>). Po porovnání sloupec <code>Profit</code> i míru <code>Profit Measure</code> smažte, zisk napíšete znovu v části 4.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3 -->
+    <div class="section" id="sec-tabulka-mer" data-toc="Tabulka měr">
+      <div class="section-header"><div class="section-num">3</div><h2>Tabulka měr</h2></div>
+      <p>Míry nepatří k žádné tabulce, jen se v některé zobrazují. Aby byly pohromadě, založte pro ně samostatnou tabulku.</p>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Domů › Zadat data</strong>Tabulku pojmenujte <code>_Measures</code> a vytvořte ji bez úprav (s jedním prázdným sloupcem).</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>První míra</strong>Vyberte tabulku <code>_Measures</code> a vytvořte v ní první míru z další části.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Smažte prázdný sloupec</strong>Jakmile má tabulka míru, sloupec <code>Sloupec1</code> smažte. Tabulka dostane ikonu kalkulačky a přesune se na začátek seznamu polí (<a href="kapitola_03_sloupce_miry.html">kapitola 3</a>).</div></div>
+    </div>
+
+    <!-- 4 -->
+    <div class="section" id="sec-miry" data-toc="Základní míry">
+      <div class="section-header"><div class="section-num">4</div><h2>Základní míry</h2></div>
+      <p>Vytvořte v tabulce <code>_Measures</code> tyto míry. Další míry budou odkazovat na předchozí, takže dodržte názvy.</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Míra</th><th>Co počítá</th><th class="n">Kontrola</th></tr></thead>
+        <tbody>
+          <tr><td><code>Total Sales</code></td><td>součet <code>SalesAmount</code></td><td class="n">29 358 677,22</td></tr>
+          <tr><td><code>Total Cost</code></td><td>součet <code>TotalProductCost</code></td><td class="n">17 277 793,58</td></tr>
+          <tr><td><code>Total Profit</code></td><td>tržby minus náklady, z předchozích měr</td><td class="n">12 080 883,65</td></tr>
+          <tr><td><code>Profit Margin %</code></td><td>zisk jako podíl tržeb</td><td class="n">41,15 %</td></tr>
+          <tr><td><code>Order Lines</code></td><td>počet řádků prodejů</td><td class="n">60 398</td></tr>
+          <tr><td><code>Orders</code></td><td>počet objednávek</td><td class="n">27 659</td></tr>
+          <tr><td><code>Customers</code></td><td>počet zákazníků, kteří nakoupili</td><td class="n">18 484</td></tr>
+          <tr><td><code>Avg Order Value</code></td><td>průměrná tržba na objednávku</td><td class="n">1 061,45</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="task" id="ukol-2-5">
+        <div class="task-title"><span class="task-num">Úkol 2.5</span>Napište osm měr</div>
+        <p>Napište míry z tabulky a ověřte je kartou nebo tabulkou bez řádků. U <code>Profit Margin %</code> a <code>Avg Order Value</code> ošetřete dělení nulou.</p>
+        <button class="hint-toggle" type="button">Zobrazit nápovědu</button>
+        <div class="hint-content">Objednávka má v tabulce prodejů víc řádků (jeden na produkt), stejně jako zákazník. Počet řádků spočítá <code>COUNTROWS</code>, počet různých hodnot <code>DISTINCTCOUNT</code>. Pro dělení použijte <code>DIVIDE</code> (<a href="kapitola_01_uvod.html">kapitola 1</a>).</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míry v tabulce _Measures"><pre>
+Total Sales =
+SUM ( FactInternetSales[SalesAmount] )
+
+Total Cost =
+SUM ( FactInternetSales[TotalProductCost] )
+
+Total Profit =
+[Total Sales] - [Total Cost]
+
+Profit Margin % =
+DIVIDE ( [Total Profit], [Total Sales] )
+
+Order Lines =
+COUNTROWS ( FactInternetSales )
+
+Orders =
+DISTINCTCOUNT ( FactInternetSales[SalesOrderNumber] )
+
+Customers =
+DISTINCTCOUNT ( FactInternetSales[CustomerKey] )
+
+Avg Order Value =
+DIVIDE ( [Total Sales], [Orders] )
+</pre></div>
+          <p>Každou míru vytvořte zvlášť tlačítkem <em>Nová míra</em>. Formát nastavte v Nástrojích měr: tržby, náklady a zisk jako desetinné číslo s oddělovačem tisíců, marži jako procento.</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-2-6">
+        <div class="task-title"><span class="task-num">Úkol 2.6</span>Proč nestačí COUNTROWS?</div>
+        <p>Proč se <code>Order Lines</code> a <code>Orders</code> liší? Co by se stalo, kdybyste počet objednávek spočítali jako <code>COUNTROWS ( FactInternetSales )</code>?</p>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">Jedna objednávka má v průměru víc než dva řádky (60 398 řádků na 27 659 objednávek). <code>COUNTROWS</code> by počítal řádky, ne objednávky, a průměrná hodnota objednávky by vyšla jen 486,09 místo 1 061,45.</div>
+      </div>
+    </div>
+
+    <!-- 5 -->
+    <div class="section" id="sec-iterator" data-toc="Iterátor SUMX">
+      <div class="section-header"><div class="section-num">5</div><h2>Iterátor SUMX</h2></div>
+
+      <div class="task" id="ukol-2-7">
+        <div class="task-title"><span class="task-num">Úkol 2.7</span>Tržby z množství a ceny</div>
+        <p>Spočítejte míru <code>Sales Qty x Price</code> jako součet součinů <code>OrderQuantity</code> a <code>UnitPrice</code> po řádcích prodejů. Porovnejte ji s <code>Total Sales</code>. Proč vyjdou stejně?</p>
+        <div class="check-value"><strong>Kontrola:</strong> 29 358 677,22</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míra"><pre>
+Sales Qty x Price =
+SUMX (
+    FactInternetSales,
+    FactInternetSales[OrderQuantity] * FactInternetSales[UnitPrice]
+)
+</pre></div>
+          <p><code>SUMX</code> projde tabulku řádek po řádku, v kontextu řádku spočítá výraz a výsledky sečte (<a href="kapitola_03_sloupce_miry.html">kapitola 3</a>). Výsledek se shoduje s <code>Total Sales</code>, protože internetové prodeje v AdventureWorks nemají slevy: <code>SalesAmount</code> je přesně množství krát cena. Takový sloupec si iterátorem spočítáte i bez počítaného sloupce.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6 -->
+    <div class="section" id="sec-overeni-matice" data-toc="Ověření v matici">
+      <div class="section-header"><div class="section-num">6</div><h2>Ověření v matici</h2></div>
+
+      <div class="task" id="ukol-2-8">
+        <div class="task-title"><span class="task-num">Úkol 2.8</span>Míry podle kategorií</div>
+        <p>Vytvořte matici: řádky <code>DimProduct[Category]</code> z cvičení 1, hodnoty <code>Total Sales</code>, <code>Total Profit</code>, <code>Profit Margin %</code> a <code>Orders</code>. Která kategorie má nejvyšší marži? Sečtěte počty objednávek v řádcích. Proč nesedí s řádkem Celkem?</p>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="table-wrap"><table class="compact">
+            <thead><tr><th>Category</th><th class="n">Total Sales</th><th class="n">Total Profit</th><th class="n">Profit Margin %</th><th class="n">Orders</th></tr></thead>
+            <tbody>
+              <tr><td>Accessories</td><td class="n">700 759,96</td><td class="n">438 674,57</td><td class="n">62,60 %</td><td class="n">18 208</td></tr>
+              <tr><td>Bikes</td><td class="n">28 318 144,65</td><td class="n">11 505 796,50</td><td class="n">40,63 %</td><td class="n">15 205</td></tr>
+              <tr><td>Clothing</td><td class="n">339 772,61</td><td class="n">136 412,58</td><td class="n">40,15 %</td><td class="n">7 461</td></tr>
+              <tr class="total"><td>Celkem</td><td class="n">29 358 677,22</td><td class="n">12 080 883,65</td><td class="n">41,15 %</td><td class="n">27 659</td></tr>
+            </tbody>
+          </table></div>
+          <p>Nejvyšší marži má Accessories. Součet objednávek v řádcích je 40 874, ale celkem jich je 27 659. Objednávka s kolem i přilbou se započítá u obou kategorií, v řádku Celkem jen jednou. <code>DISTINCTCOUNT</code> není aditivní a celkový součet se počítá znovu nad všemi daty, nesčítá řádky. Totéž platí pro marži: 41,15 % není součet ani průměr procent v řádcích.</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-2-9">
+        <div class="task-title"><span class="task-num">Úkol 2.9</span>Bonus: úroveň tržeb v míře</div>
+        <p>Napište míru <code>Sales Level</code>, která vrátí „Vysoké“ pro tržby nad 5 milionů, „Střední“ nad 2,5 milionu a jinak „Nízké“. Dejte ji do tabulky podle země (<code>DimGeography[EnglishCountryRegionName]</code>). Které země mají vysoké tržby?</p>
+        <div class="check-value"><strong>Kontrola:</strong> Vysoké: United States a Australia; Nízké: Canada</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míra"><pre>
+Sales Level =
+VAR Sales = [Total Sales]
+RETURN
+    SWITCH (
+        TRUE (),
+        Sales &gt; 5000000, "Vysoké",
+        Sales &gt; 2500000, "Střední",
+        "Nízké"
+    )
+</pre></div>
+          <p>Na rozdíl od sloupce <code>PriceBand</code> se míra přepočítá podle filtru: v řádku země vyhodnotí tržby dané země, v řádku Celkem tržby všech zemí. Proměnná <code>VAR</code> zajistí, že se tržby spočítají jen jednou (<a href="kapitola_04_kontext.html">kapitola 4</a>). Velká Británie, Německo a Francie mají tržby „Střední“.</p>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- 7 -->
+    <div class="section" id="sec-vek" data-toc="Věk a kategorie">
+      <div class="section-header"><div class="section-num">7</div><h2>Věk zákazníka a věkové kategorie</h2></div>
+
+      <div class="task" id="ukol-2-10">
+        <div class="task-title"><span class="task-num">Úkol 2.10</span>Věk k datu poslední objednávky</div>
+        <p>V <code>DimCustomer</code> vytvořte sloupec <code>Age</code> s věkem zákazníka ke dni poslední objednávky v datech, 28. 1. 2014. Nejdřív zkuste <code>DATEDIFF ( …, YEAR )</code>. Kolik let vyjde Jonu Yangovi (narozen 6. 10. 1971)? Je to správně?</p>
+        <div class="check-value"><strong>Kontrola:</strong> Jon Yang má 42 let (<code>DATEDIFF</code> ukáže 43)</div>
+        <button class="hint-toggle" type="button">Zobrazit nápovědu</button>
+        <div class="hint-content"><code>DATEDIFF</code> s intervalem <code>YEAR</code> počítá, kolikrát se mezi daty změnil rok, ne celé roky. Od října 1971 do ledna 2014 se rok změnil 43krát, ale 43. narozeniny měl Jon až v říjnu 2014. Odečtěte jedničku, pokud letošní narozeniny ještě nebyly.</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="počítaný sloupec v DimCustomer"><pre>
+Age =
+VAR RefDate = DATE ( 2014, 1, 28 )
+VAR Birth = DimCustomer[BirthDate]
+VAR BirthdayThisYear = DATE ( YEAR ( RefDate ), MONTH ( Birth ), DAY ( Birth ) )
+RETURN
+    DATEDIFF ( Birth, RefDate, YEAR )
+        - IF ( BirthdayThisYear &gt; RefDate, 1, 0 )
+</pre></div>
+          <p>Samotný <code>DATEDIFF</code> by u 17 118 z 18 484 zákazníků přidal rok navíc: všem, kdo mají narozeniny po 28. lednu. Datum je v sloupci napevno, protože počítaný sloupec se počítá jen při aktualizaci. <code>TODAY ()</code> by věk měnil podle dne aktualizace, ne podle dat.</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-2-11">
+        <div class="task-title"><span class="task-num">Úkol 2.11</span>Věkové kategorie ve správném pořadí</div>
+        <p>Vytvořte sloupec <code>Age Category</code> s hodnotami „do 40“, „40–49“, „50–59“, „60–69“ a „70 a více“. Dejte ho do tabulky s mírou <code>Customers</code>. V jakém pořadí se kategorie zobrazí? Zařiďte, aby se řadily od nejmladších.</p>
+        <div class="check-value"><strong>Kontrola:</strong> do 40: 7 583; 40–49: 5 288; 50–59: 3 346; 60–69: 1 782; 70 a více: 485</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="počítané sloupce v DimCustomer"><pre>
+Age Category =
+SWITCH (
+    TRUE (),
+    DimCustomer[Age] &lt; 40, "do 40",
+    DimCustomer[Age] &lt; 50, "40–49",
+    DimCustomer[Age] &lt; 60, "50–59",
+    DimCustomer[Age] &lt; 70, "60–69",
+    "70 a více"
+)
+
+Age Category Sort =
+SWITCH (
+    TRUE (),
+    DimCustomer[Age] &lt; 40, 1,
+    DimCustomer[Age] &lt; 50, 2,
+    DimCustomer[Age] &lt; 60, 3,
+    DimCustomer[Age] &lt; 70, 4,
+    5
+)
+</pre></div>
+          <p>Text se řadí abecedně, takže „do 40“ skončí až za „70 a více“. Vyberte sloupec <code>Age Category</code> a na kartě Nástroje sloupců zvolte <em>Seřadit podle sloupce › Age Category Sort</em>. Pomocný sloupec pak skryjte. Řadicí sloupec musí mít pro každou kategorii právě jednu hodnotu, jinak Desktop řazení odmítne.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 8 -->
+    <div class="section" id="sec-pocitane-tabulky" data-toc="Počítané tabulky">
+      <div class="section-header"><div class="section-num">8</div><h2>Počítané tabulky</h2></div>
+      <p>Počítanou tabulku vytvoříte v zobrazení tabulky tlačítkem <em>Nová tabulka</em>. Spočítá se při aktualizaci dat a pak se chová jako každá jiná tabulka modelu (<a href="kapitola_03_sloupce_miry.html#sec-tabulky">kapitola 3.7</a>).</p>
+
+      <div class="task" id="ukol-2-12">
+        <div class="task-title"><span class="task-num">Úkol 2.12</span>Tabulka cenových pásem</div>
+        <p>Cenová pásma z úkolu 2.3 se ve vizuálech řadí abecedně. Vytvořte funkcí <code>DATATABLE</code> malou tabulku <code>PriceBands</code> se sloupci <code>PriceBand</code> a <code>Sort</code>, napojte ji na <code>DimProduct[PriceBand]</code> a pásma řaďte podle ní: Bez ceny, Nízká, Střední, Vysoká.</p>
+        <div class="check-value"><strong>Kontrola:</strong> tržby podle pásma: Nízká 961 581,57; Střední 78 951,00; Vysoká 28 318 144,65; Bez ceny prázdné</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="počítaná tabulka"><pre>
+PriceBands =
+DATATABLE (
+    "PriceBand", STRING,
+    "Sort", INTEGER,
+    {
+        { "Bez ceny", 0 },
+        { "Nízká", 1 },
+        { "Střední", 2 },
+        { "Vysoká", 3 }
+    }
+)
+</pre></div>
+          <p>Relace <code>PriceBands[PriceBand]</code> 1 → * <code>DimProduct[PriceBand]</code>, sloupec <code>PriceBands[PriceBand]</code> seřaďte podle <code>Sort</code> a ve vizuálech používejte pásmo z tabulky <code>PriceBands</code>. Malá tabulka, která jen nese pořadí a případně popisy, je čistší než řadicí sloupec v tabulce produktů. V praxi by ji šlo zadat i přes <em>Zadat data</em>, <code>DATATABLE</code> má výhodu, že je celá vidět v kódu. Produkty bez ceny se nikdy neprodaly, proto mají prázdné tržby.</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-2-13">
+        <div class="task-title"><span class="task-num">Úkol 2.13</span>TOP 10 produktů jako tabulka</div>
+        <p>Vytvořte počítanou tabulku <code>Top 10 Products</code> s deseti nejprodávanějšími produkty a jejich tržbami. Pak přidejte na stránku průřez podle roku a vyberte 2012. Změní se tabulka?</p>
+        <div class="check-value"><strong>Kontrola:</strong> 10 řádků, první Mountain-200 Black, 46 (1 373 469,55), desátý Road-150 Red, 56 (1 055 589,65)</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="počítaná tabulka"><pre>
+Top 10 Products =
+TOPN (
+    10,
+    ADDCOLUMNS (
+        VALUES ( DimProduct[EnglishProductName] ),
+        "Sales", [Total Sales]
+    ),
+    [Sales], DESC
+)
+</pre></div>
+          <p><code>ADDCOLUMNS</code> přidá ke každému názvu produktu tržby. Míra se díky přechodu kontextu spočítá pro každý produkt zvlášť. <code>TOPN</code> pak vybere deset řádků s nejvyššími tržbami. Tabulka se na průřez nezmění: počítaná tabulka se spočítá jednou při aktualizaci a na filtry v sestavě nereaguje. Pro žebříček, který reaguje na výběr, použijte míru s <code>RANKX</code> (cvičení 4) nebo filtr <em>Prvních N</em> ve vizuálu.</p>
+        </div>
+      </div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Uložte soubor</strong>Soubor › Uložit. Míry z tohoto cvičení budete potřebovat v dalších.</div></div>
+    </div>
+
+    <!-- Kontrolní seznam -->
+    <div class="section" id="sec-hotovo" data-toc="Kontrolní seznam">
+      <div class="section-header"><div class="section-num">✔</div><h2>Kontrolní seznam</h2></div>
+      <div class="summary">
+        <h3>Cvičení je hotové, když</h3>
+        <ul>
+          <li><code>DimCustomer</code> má sloupce <code>CustomerFullName</code> a <code>Pohlaví</code>, <code>DimProduct</code> sloupec <code>PriceBand</code> se čtyřmi hodnotami,</li>
+          <li>ve faktové tabulce nezůstal počítaný sloupec <code>Profit</code>,</li>
+          <li>tabulka <code>_Measures</code> obsahuje osm základních měr s nastaveným formátem a míru <code>Sales Qty x Price</code>,</li>
+          <li>matice podle kategorií ukazuje celkovou marži 41,15 % a 27 659 objednávek,</li>
+          <li><code>DimCustomer</code> má sloupce <code>Age</code> a <code>Age Category</code> s řazením od nejmladších,</li>
+          <li>v modelu jsou počítané tabulky <code>PriceBands</code> (s relací na <code>DimProduct</code>) a <code>Top 10 Products</code>.</li>
+        </ul>
+      </div>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

@@ -1,0 +1,1079 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>VertiPaq a velikost modelu — GOC6441</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu kapitol, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">GOC6441 · Téma 4 / 7</div>
+      <h1>VertiPaq a velikost modelu</h1>
+      <div class="hero-subtitle">Jak VertiPaq ukládá data po sloupcích a komprimuje je, jak si DAX Engine dělí práci mezi Formula a Storage Engine, jak ukládá relace, proč o velikosti modelu rozhoduje kardinalita a datové typy a jak VertiPaq Analyzerem najít, co v modelu zabírá místo.</div>
+      <div class="hero-meta"><span>⏱ cca 90–105 minut</span><span>🔬 VertiPaq Analyzer</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>Po této kapitole budete umět</h3>
+      <ul>
+        <li>vysvětlit, jak VertiPaq ukládá data po sloupcích a proč je to pro analytické dotazy výhodné,</li>
+        <li>popsat tři způsoby komprese (Value Encoding, Dictionary Encoding, Run Length Encoding) a proč o velikosti sloupce rozhoduje kardinalita,</li>
+        <li>rozlišit práci Formula Engine a Storage Engine a odhadnout, kterou část zatíží konkrétní míra,</li>
+        <li>vysvětlit, jak VertiPaq ukládá relace, odkud se bere prázdný řádek a které funkce DAX ho počítají,</li>
+        <li>zvolit datový typ sloupce s ohledem na přesnost i velikost modelu,</li>
+        <li>změřit model VertiPaq Analyzerem, najít největší sloupce a model zmenšit.</li>
+      </ul>
+    </div>
+
+    <!-- 4.1 -->
+    <div class="section" id="sec-vertipaq" data-toc="Co je VertiPaq">
+      <div class="section-header"><div class="section-num">4.1</div><h2>Co je VertiPaq</h2></div>
+      <p class="lead"><strong>VertiPaq</strong> (oficiálně <em>xVelocity in-memory Analytical Engine</em>) je úložný engine importovaných modelů. Rozumět mu se vyplatí: vysvětluje, proč je jeden model malý a rychlý a jiný se stejnými daty velký a pomalý.</p>
+      <ul>
+        <li>Je to <strong>sloupcově orientovaná in-memory databáze</strong> (<em>column store</em>) pro model i data. Nejde o tradiční řádkové úložiště, jaké používá například SQL Server pro běžné tabulky.</li>
+        <li>Všechna data modelu jsou v operační paměti (RAM), takže jí potřebujete dost.</li>
+        <li>Je založený na relační logice (tabulky a relace).</li>
+        <li>Do modelu se načítají už zkomprimovaná a optimalizovaná data.</li>
+      </ul>
+
+      <h3>Co se děje při načítání dat do paměti</h3>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Načte data tabulky do sloupcových struktur</strong>Každý sloupec se ukládá zvlášť.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Zakóduje a zkomprimuje každý sloupec</strong>Opakující se hodnoty zaberou málo místa (techniky komprese popisují sekce 4.5 až 4.7).</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Vytvoří slovníky a indexy pro každý sloupec</strong>Čím méně různých hodnot, tím menší slovník.</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Vytvoří datové struktury pro relace</strong>Podle relací v modelu.</div></div>
+      <div class="step"><div class="step-num">5</div><div class="step-content"><strong>Spočítá a zkomprimuje počítané sloupce</strong>Počítané sloupce se ukládají stejně jako importované.</div></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Poslední dva kroky nemusí jít nutně v tomto pořadí. Relace může stát nad počítaným sloupcem a počítaný sloupec může naopak relaci potřebovat, například když používá <code>RELATED</code> nebo <code>CALCULATE</code>.</div></div>
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Stejný engine pohání Power Pivot v Excelu, Analysis Services Tabular i Direct Lake ve Fabricu. Direct Lake načítá sloupce do paměti až ve chvíli, kdy je dotaz potřebuje. Režimům připojení se věnuje <a href="goc6441_06_rezimy.html">kapitola 6</a>.</div></div>
+    </div>
+
+    <!-- 4.2 -->
+    <div class="section" id="sec-store" data-toc="Row store a column store">
+      <div class="section-header"><div class="section-num">4.2</div><h2>Ukládání po řádcích a po sloupcích</h2></div>
+      <p>Rozdíl ukážeme na malé tabulce produktů:</p>
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Row store</button>
+          <button class="tab-btn" type="button">Column store</button>
+        </div>
+        <div class="tab-panel">
+          <p><strong>Dotaz: součet Unit Price za všechny produkty.</strong></p>
+          <figure class="figure diagram narrow">
+            <svg viewBox="0 0 470 326" role="img" aria-labelledby="dg-g4-rowstore">
+          <title id="dg-g4-rowstore">Tabulka produktů uložená po řádcích (ID, Name, Color, Unit Price), sloupec Unit Price zvýrazněný oranžově a šipka podél všech řádků</title>
+          <defs><marker id="dg-g4-rowstore-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <rect class="box-navy" x="10" y="10" width="50" height="34" rx="0"/>
+          <text class="t-head t-light" x="20" y="32">ID</text>
+          <rect class="box-grey" x="10" y="44" width="50" height="30" rx="0"/>
+          <text x="20" y="64">1</text>
+          <rect class="box-grey" x="10" y="74" width="50" height="30" rx="0"/>
+          <text x="20" y="94">2</text>
+          <rect class="box-grey" x="10" y="104" width="50" height="30" rx="0"/>
+          <text x="20" y="124">3</text>
+          <rect class="box-grey" x="10" y="134" width="50" height="30" rx="0"/>
+          <text x="20" y="154">4</text>
+          <rect class="box-grey" x="10" y="164" width="50" height="30" rx="0"/>
+          <text x="20" y="184">5</text>
+          <rect class="box-grey" x="10" y="194" width="50" height="30" rx="0"/>
+          <text x="20" y="214">6</text>
+          <rect class="box-grey" x="10" y="224" width="50" height="30" rx="0"/>
+          <text x="20" y="244">7</text>
+          <rect class="box-grey" x="10" y="254" width="50" height="30" rx="0"/>
+          <text x="20" y="274">8</text>
+          <rect class="box-grey" x="10" y="284" width="50" height="30" rx="0"/>
+          <text x="20" y="304">9</text>
+          <rect class="box-navy" x="60" y="10" width="150" height="34" rx="0"/>
+          <text class="t-head t-light" x="70" y="32">Name</text>
+          <rect class="box-grey" x="60" y="44" width="150" height="30" rx="0"/>
+          <text x="70" y="64">Camcorder</text>
+          <rect class="box-grey" x="60" y="74" width="150" height="30" rx="0"/>
+          <text x="70" y="94">Camera</text>
+          <rect class="box-grey" x="60" y="104" width="150" height="30" rx="0"/>
+          <text x="70" y="124">Smartphone</text>
+          <rect class="box-grey" x="60" y="134" width="150" height="30" rx="0"/>
+          <text x="70" y="154">Console</text>
+          <rect class="box-grey" x="60" y="164" width="150" height="30" rx="0"/>
+          <text x="70" y="184">TV</text>
+          <rect class="box-grey" x="60" y="194" width="150" height="30" rx="0"/>
+          <text x="70" y="214">CD</text>
+          <rect class="box-grey" x="60" y="224" width="150" height="30" rx="0"/>
+          <text x="70" y="244">Touch screen</text>
+          <rect class="box-grey" x="60" y="254" width="150" height="30" rx="0"/>
+          <text x="70" y="274">PDA</text>
+          <rect class="box-grey" x="60" y="284" width="150" height="30" rx="0"/>
+          <text x="70" y="304">Keyboard</text>
+          <rect class="box-navy" x="210" y="10" width="100" height="34" rx="0"/>
+          <text class="t-head t-light" x="220" y="32">Color</text>
+          <rect class="box-grey" x="210" y="44" width="100" height="30" rx="0"/>
+          <text x="220" y="64">Red</text>
+          <rect class="box-grey" x="210" y="74" width="100" height="30" rx="0"/>
+          <text x="220" y="94">Red</text>
+          <rect class="box-grey" x="210" y="104" width="100" height="30" rx="0"/>
+          <text x="220" y="124">White</text>
+          <rect class="box-grey" x="210" y="134" width="100" height="30" rx="0"/>
+          <text x="220" y="154">Black</text>
+          <rect class="box-grey" x="210" y="164" width="100" height="30" rx="0"/>
+          <text x="220" y="184">Blue</text>
+          <rect class="box-grey" x="210" y="194" width="100" height="30" rx="0"/>
+          <text x="220" y="214">Red</text>
+          <rect class="box-grey" x="210" y="224" width="100" height="30" rx="0"/>
+          <text x="220" y="244">Blue</text>
+          <rect class="box-grey" x="210" y="254" width="100" height="30" rx="0"/>
+          <text x="220" y="274">Black</text>
+          <rect class="box-grey" x="210" y="284" width="100" height="30" rx="0"/>
+          <text x="220" y="304">Black</text>
+          <rect class="box-navy" x="310" y="10" width="120" height="34" rx="0"/>
+          <text class="t-head t-light" x="420" y="32" text-anchor="end">Unit Price</text>
+          <rect class="hl" x="310" y="44" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="420" y="64" text-anchor="end">112,25</text>
+          <rect class="hl" x="310" y="74" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="420" y="94" text-anchor="end">97,50</text>
+          <rect class="hl" x="310" y="104" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="420" y="124" text-anchor="end">100,00</text>
+          <rect class="hl" x="310" y="134" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="420" y="154" text-anchor="end">112,25</text>
+          <rect class="hl" x="310" y="164" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="420" y="184" text-anchor="end">1 240,85</text>
+          <rect class="hl" x="310" y="194" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="420" y="214" text-anchor="end">39,99</text>
+          <rect class="hl" x="310" y="224" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="420" y="244" text-anchor="end">45,12</text>
+          <rect class="hl" x="310" y="254" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="420" y="274" text-anchor="end">120,25</text>
+          <rect class="hl" x="310" y="284" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="420" y="304" text-anchor="end">120,50</text>
+          <line class="line" x1="450" y1="46" x2="450" y2="312" marker-end="url(#dg-g4-rowstore-arr)"/>
+        </svg>
+            <figcaption>Engine prochází tabulku řádek po řádku a cenu (oranžově) čte až po ID, Name a Color.</figcaption>
+          </figure>
+          <ul>
+            <li><strong>Záznam = řádek rozdělený do sloupců.</strong> Tak o datech přirozeně přemýšlíme a tak je ukládají provozní databáze.</li>
+            <li><strong>Součet ceny = sken celé tabulky.</strong> Engine přeskakuje řádek po řádku, než se dostane k hodnotě, kterou potřebuje.</li>
+            <li><strong>Čte i to, co nepotřebuje.</strong> Projde i Name a Color, přestože počítá jen s cenou.</li>
+          </ul>
+        </div>
+        <div class="tab-panel">
+          <p><strong>Dotaz: součet Unit Price pro červené produkty.</strong></p>
+          <figure class="figure diagram narrow">
+            <svg viewBox="0 0 500 326" role="img" aria-labelledby="dg-g4-colstore">
+          <title id="dg-g4-colstore">Tabulka produktů rozdělená do samostatných sloupců; ve sloupci Color jsou zvýrazněné hodnoty Red v řádcích 1, 2 a 6 a ve sloupci Unit Price ceny ze stejných řádků</title>
+          
+          <rect class="box-navy" x="10" y="10" width="50" height="34" rx="0"/>
+          <text class="t-head t-light" x="20" y="32">ID</text>
+          <rect class="box-grey" x="10" y="44" width="50" height="30" rx="0"/>
+          <text x="20" y="64">1</text>
+          <rect class="box-grey" x="10" y="74" width="50" height="30" rx="0"/>
+          <text x="20" y="94">2</text>
+          <rect class="box-grey" x="10" y="104" width="50" height="30" rx="0"/>
+          <text x="20" y="124">3</text>
+          <rect class="box-grey" x="10" y="134" width="50" height="30" rx="0"/>
+          <text x="20" y="154">4</text>
+          <rect class="box-grey" x="10" y="164" width="50" height="30" rx="0"/>
+          <text x="20" y="184">5</text>
+          <rect class="box-grey" x="10" y="194" width="50" height="30" rx="0"/>
+          <text x="20" y="214">6</text>
+          <rect class="box-grey" x="10" y="224" width="50" height="30" rx="0"/>
+          <text x="20" y="244">7</text>
+          <rect class="box-grey" x="10" y="254" width="50" height="30" rx="0"/>
+          <text x="20" y="274">8</text>
+          <rect class="box-grey" x="10" y="284" width="50" height="30" rx="0"/>
+          <text x="20" y="304">9</text>
+          <rect class="box-navy" x="80" y="10" width="150" height="34" rx="0"/>
+          <text class="t-head t-light" x="90" y="32">Name</text>
+          <rect class="box-grey" x="80" y="44" width="150" height="30" rx="0"/>
+          <text x="90" y="64">Camcorder</text>
+          <rect class="box-grey" x="80" y="74" width="150" height="30" rx="0"/>
+          <text x="90" y="94">Camera</text>
+          <rect class="box-grey" x="80" y="104" width="150" height="30" rx="0"/>
+          <text x="90" y="124">Smartphone</text>
+          <rect class="box-grey" x="80" y="134" width="150" height="30" rx="0"/>
+          <text x="90" y="154">Console</text>
+          <rect class="box-grey" x="80" y="164" width="150" height="30" rx="0"/>
+          <text x="90" y="184">TV</text>
+          <rect class="box-grey" x="80" y="194" width="150" height="30" rx="0"/>
+          <text x="90" y="214">CD</text>
+          <rect class="box-grey" x="80" y="224" width="150" height="30" rx="0"/>
+          <text x="90" y="244">Touch screen</text>
+          <rect class="box-grey" x="80" y="254" width="150" height="30" rx="0"/>
+          <text x="90" y="274">PDA</text>
+          <rect class="box-grey" x="80" y="284" width="150" height="30" rx="0"/>
+          <text x="90" y="304">Keyboard</text>
+          <rect class="box-navy" x="250" y="10" width="100" height="34" rx="0"/>
+          <text class="t-head t-light" x="260" y="32">Color</text>
+          <rect class="hl" x="250" y="44" width="100" height="30" rx="0"/>
+          <text class="t-head t-light" x="260" y="64">Red</text>
+          <rect class="hl" x="250" y="74" width="100" height="30" rx="0"/>
+          <text class="t-head t-light" x="260" y="94">Red</text>
+          <rect class="box-grey" x="250" y="104" width="100" height="30" rx="0"/>
+          <text x="260" y="124">White</text>
+          <rect class="box-grey" x="250" y="134" width="100" height="30" rx="0"/>
+          <text x="260" y="154">Black</text>
+          <rect class="box-grey" x="250" y="164" width="100" height="30" rx="0"/>
+          <text x="260" y="184">Blue</text>
+          <rect class="hl" x="250" y="194" width="100" height="30" rx="0"/>
+          <text class="t-head t-light" x="260" y="214">Red</text>
+          <rect class="box-grey" x="250" y="224" width="100" height="30" rx="0"/>
+          <text x="260" y="244">Blue</text>
+          <rect class="box-grey" x="250" y="254" width="100" height="30" rx="0"/>
+          <text x="260" y="274">Black</text>
+          <rect class="box-grey" x="250" y="284" width="100" height="30" rx="0"/>
+          <text x="260" y="304">Black</text>
+          <rect class="box-navy" x="370" y="10" width="120" height="34" rx="0"/>
+          <text class="t-head t-light" x="480" y="32" text-anchor="end">Unit Price</text>
+          <rect class="hl" x="370" y="44" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="480" y="64" text-anchor="end">112,25</text>
+          <rect class="hl" x="370" y="74" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="480" y="94" text-anchor="end">97,50</text>
+          <rect class="box-grey" x="370" y="104" width="120" height="30" rx="0"/>
+          <text x="480" y="124" text-anchor="end">100,00</text>
+          <rect class="box-grey" x="370" y="134" width="120" height="30" rx="0"/>
+          <text x="480" y="154" text-anchor="end">112,25</text>
+          <rect class="box-grey" x="370" y="164" width="120" height="30" rx="0"/>
+          <text x="480" y="184" text-anchor="end">1 240,85</text>
+          <rect class="hl" x="370" y="194" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="480" y="214" text-anchor="end">39,99</text>
+          <rect class="box-grey" x="370" y="224" width="120" height="30" rx="0"/>
+          <text x="480" y="244" text-anchor="end">45,12</text>
+          <rect class="box-grey" x="370" y="254" width="120" height="30" rx="0"/>
+          <text x="480" y="274" text-anchor="end">120,25</text>
+          <rect class="box-grey" x="370" y="284" width="120" height="30" rx="0"/>
+          <text x="480" y="304" text-anchor="end">120,50</text>
+        </svg>
+            <figcaption>Každý sloupec leží zvlášť. Zvýrazněné jsou jen buňky, které engine pro výsledek potřebuje: Red ve sloupci Color a ceny ze stejných řádků.</figcaption>
+          </figure>
+          <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Sloupce jsou fyzicky oddělené</strong>Každý sloupec má vlastní blok paměti.</div></div>
+          <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Nejdřív sken sloupce Color</strong>Engine najde čísla řádků s hodnotou Red: 1, 2 a 6.</div></div>
+          <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Pak stejné řádky ve sloupci Unit Price</strong>112,25 + 97,50 + 39,99 = <strong>249,74</strong>. Sloupec Name se vůbec nečte.</div></div>
+        </div>
+      </div>
+
+      <h3>Výhody sloupcového úložiště pro BI</h3>
+      <ul>
+        <li><strong>Lepší komprese:</strong> podobné hodnoty leží vedle sebe, a proto se dobře komprimují.</li>
+        <li><strong>Rychlejší agregace:</strong> <code>SUM ( Product[Unit Price] )</code> čte jen sloupec Unit Price, ostatní sloupce tabulky ho nezdržují.</li>
+        <li><strong>Menší paměť:</strong> model zabírá typicky 5× až 10× méně místa než stejná data v řádkovém úložišti.</li>
+      </ul>
+
+      <h3>Srovnání</h3>
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Column store</h4>
+          <div class="sub">VertiPaq</div>
+          <ul>
+            <li>Umožňuje kompresi: menší nároky na paměť a lepší využití hardwaru.</li>
+            <li>Vertikální skenování: rychlý přístup k jednotlivým sloupcům, které leží v souvislém bloku paměti.</li>
+            <li>Víc sloupců v dotazu = víc času a CPU na <strong>materializaci</strong> řádků (skládání hodnot ze sloupců zpět do řádků).</li>
+            <li>Mnoho podmínek z různých sloupců = složitý algoritmus náročný na RAM. Engine čte různé bloky paměti v různých časech a mezivýsledky drží v dočasném úložišti.</li>
+            <li>V extrému se engine může pro výpočet rozhodnout pro row store.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Row store</h4>
+          <div class="sub">provozní databáze</div>
+          <ul>
+            <li>Hodně zbytečného čtení, než se dostane k potřebné hodnotě.</li>
+            <li>Lineární algoritmus: rychlý přístup k celým řádkům.</li>
+            <li>Není potřeba materializace.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Je levnější navýšit práci CPU, než číst zbytečná data. Proto VertiPaq ukládá po sloupcích. Pro vás z toho plyne: čím méně sloupců výpočet potřebuje, tím rychleji poběží.</div></div>
+    </div>
+
+    <!-- 4.3 -->
+    <div class="section" id="sec-engine" data-toc="DAX Engine">
+      <div class="section-header"><div class="section-num">4.3</div><h2>DAX Engine</h2></div>
+      <p>Abychom pochopili, proč je jedna míra rychlá a jiná pomalá, musíme vědět, kdo ji počítá. DAX Engine se skládá ze dvou částí:</p>
+      <p style="text-align:center;font-weight:700;font-size:1.1em">DAX Engine = Formula Engine + Storage Engine</p>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 720 380" role="img" aria-labelledby="dg-g4-engine">
+          <title id="dg-g4-engine">DAX Engine: DAX dotaz zpracuje Formula Engine na jednom jádře; data jí dodává Storage Engine (VertiPaq), který čte čtyři segmenty paralelně, každý na vlastním jádře</title>
+          <defs><marker id="dg-g4-arr-engine" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <rect class="box-grey" x="10" y="210" width="700" height="160" rx="6"/>
+          <text class="t-head" x="30" y="352">Storage Engine (VertiPaq)</text>
+          <rect class="box-grey" x="250" y="10" width="220" height="50" rx="6"/>
+          <text class="t-head" x="360" y="41" text-anchor="middle">DAX dotaz</text>
+          <line class="line" x1="360" y1="108" x2="360" y2="63" marker-end="url(#dg-g4-arr-engine)"/>
+          <rect class="box-fact" x="200" y="110" width="320" height="56" rx="6"/>
+          <text class="t-head" x="360" y="143" text-anchor="middle">Formula Engine</text>
+          <text class="t-small" x="534" y="143">1 jádro</text>
+          <rect class="box" x="30" y="240" width="150" height="56" rx="4"/>
+          <text class="t-head" x="105" y="273" text-anchor="middle">Segment</text>
+          <text class="t-small" x="105" y="316" text-anchor="middle">1 jádro</text>
+          <line class="line" x1="105" y1="238" x2="250" y2="169" marker-end="url(#dg-g4-arr-engine)"/>
+          <rect class="box" x="200" y="240" width="150" height="56" rx="4"/>
+          <text class="t-head" x="275" y="273" text-anchor="middle">Segment</text>
+          <text class="t-small" x="275" y="316" text-anchor="middle">1 jádro</text>
+          <line class="line" x1="275" y1="238" x2="320" y2="169" marker-end="url(#dg-g4-arr-engine)"/>
+          <rect class="box" x="370" y="240" width="150" height="56" rx="4"/>
+          <text class="t-head" x="445" y="273" text-anchor="middle">Segment</text>
+          <text class="t-small" x="445" y="316" text-anchor="middle">1 jádro</text>
+          <line class="line" x1="445" y1="238" x2="400" y2="169" marker-end="url(#dg-g4-arr-engine)"/>
+          <rect class="box" x="540" y="240" width="150" height="56" rx="4"/>
+          <text class="t-head" x="615" y="273" text-anchor="middle">Segment</text>
+          <text class="t-small" x="615" y="316" text-anchor="middle">1 jádro</text>
+          <line class="line" x1="615" y1="238" x2="470" y2="169" marker-end="url(#dg-g4-arr-engine)"/>
+        </svg>
+        <figcaption>Formula Engine běží na jednom jádře, segmenty ve Storage Engine se čtou paralelně, každý na vlastním jádře.</figcaption>
+      </figure>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>DAX dotaz</strong>Vizuál pošle do modelu dotaz DAX.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Formula Engine (1 jádro)</strong>Přeloží DAX do plánu dotazu, rozhodne, jaká data potřebuje, a na konci z nich složí výsledek. Pracuje v jednom vlákně.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Storage Engine (VertiPaq)</strong>Čte komprimovaná data po segmentech. Segmenty zpracovává paralelně, každý segment jedno jádro procesoru.</div></div>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Prostředí</th><th class="n">Velikost segmentu</th></tr></thead>
+        <tbody>
+          <tr><td>Power BI Desktop</td><td class="n">cca 1 mil. řádků</td></tr>
+          <tr><td>Velký formát modelu ve Fabric / Premium</td><td class="n">8 mil. řádků</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Segmenty jsou důvod, proč Storage Engine využije víc jader: tabulka s 4 miliony řádků má v Desktopu zhruba 4 segmenty, které se můžou číst současně. Malá tabulka s jedním segmentem se paralelně zpracovat nedá.</div></div>
+    </div>
+
+    <!-- 4.4 -->
+    <div class="section" id="sec-fe-se" data-toc="Formula a Storage Engine">
+      <div class="section-header"><div class="section-num">4.4</div><h2>Formula Engine a Storage Engine <span class="badge-adv">Pokročilé</span></h2></div>
+      <p>Obě části mají jiné schopnosti. Formula Engine umí všechno, ale pomalu. Storage Engine umí jen jednoduché věci, zato velmi rychle.</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Formula Engine (FE)</h4>
+          <div class="sub">mozek výpočtu</div>
+          <ul>
+            <li>Čte DAX, interpretuje ho a hledá cestu, jak dotaz zpracovat. Data si od Storage Engine vyžádá.</li>
+            <li><strong>Jednovláknový a sekvenční.</strong> Pracuje na jednom jádru, proto je úzkým hrdlem výpočtu.</li>
+            <li><strong>Čeká na Storage Engine.</strong> Dotazy mu posílá synchronně, další pošle, až SE dokončí předchozí.</li>
+            <li>Zvládne složitou logiku: joiny, agregace, podmínky, vyhledávání.</li>
+            <li><strong>Nic si nepamatuje.</strong> Jeho výsledky v paměti nezůstávají, mezipaměť plní jen SE.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Storage Engine (SE)</h4>
+          <div class="sub">rychlý pracant, u importu VertiPaq</div>
+          <ul>
+            <li>Čte komprimovaná data, filtruje je a vrací Formula Engine.</li>
+            <li><strong>Vícevláknový a rychlý.</strong> Využije víc jader, každý segment jedno, a miliony řádků projde za zlomek sekundy.</li>
+            <li>Zvládne jen jednoduché dotazy. Relace z modelu využije, složitou logiku nechá na FE.</li>
+            <li><strong>Data cache:</strong> vrací FE dočasné <em>nekomprimované</em> výsledky, které se dají znovu použít.</li>
+            <li>U DirectQuery roli SE přebírá zdrojová databáze, které FE posílá dotazy přeložené do SQL.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>Praktické důsledky</h3>
+      <ul>
+        <li><code>SUM ( Sales[Amount] )</code> je rychlé: Storage Engine vrátí rovnou hotový součet a Formula Engine ho jen převezme.</li>
+        <li><code>SUMX</code> s jednoduchým výrazem, například <code>SUMX ( Sales, Sales[Qty] * Sales[Price] )</code>, je také rychlé. Násobení sloupců ze stejné tabulky zvládne Storage Engine sám.</li>
+        <li>Pomalý bývá iterátor, jehož výraz Storage Engine neumí, typicky <code>IF</code> nebo složitější funkce. SE si pak pro každý řádek volá Formula Engine (v dotazech uvidíte <code>CallbackDataID</code>) a výpočet se zpomalí.</li>
+        <li>Jednoduchý filtr v <code>CALCULATE</code> (sloupec = hodnota, sloupec &gt; hodnota) zpracuje Storage Engine sám.</li>
+      </ul>
+
+      <h3>Jak to uvidíte v DAX Studiu</h3>
+      <p>Dotazy, které FE posílá do Storage Engine, jsou napsané v interním jazyce <strong>xmSQL</strong>. Uvidíte je v DAX Studiu po zapnutí <em>Server Timings</em>, spolu s časem stráveným v FE a v SE (s DAX Studiem pracuje <a href="goc6441_03_dotazy.html">kapitola 3</a>).</p>
+      <p>Kolik jader Storage Engine opravdu využil, spočítáte z dvou údajů ze Server Timings:</p>
+      <p style="text-align:center;font-weight:700">počet využitých jader ≈ SE CPU ÷ SE Duration</p>
+      <p>SE CPU je čas procesoru sečtený přes všechna jádra, SE Duration je skutečně uplynulý čas. Jejich poměr proto říká, kolik jader v průměru pracovalo současně.</p>
+
+      <h3>Orientační pravidlo: kam se dívat podle Server Timings</h3>
+      <p>Server Timings rozdělí celkovou dobu dotazu na čas ve Formula Engine (FE) a ve Storage Engine (SE). Podle toho, kde je většina času, se dá odhadnout, kde hledat příčinu:</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Většina času v SE</h4>
+          <div class="sub">řešte data a model</div>
+          <ul>
+            <li>Storage Engine čte zbytečně mnoho dat.</li>
+            <li>Hledejte sloupce s vysokou kardinalitou, velké tabulky, nepotřebné sloupce a řádky.</li>
+            <li>Zkontrolujte relace: obousměrné filtry, M:N a relace přes sloupce s mnoha hodnotami.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Většina času ve FE</h4>
+          <div class="sub">řešte zápis DAX</div>
+          <ul>
+            <li>Výpočet běží v jednom vlákně řádek po řádku.</li>
+            <li>Hledejte iterace přes velké tabulky a vnořené iterátory.</li>
+            <li>V xmSQL hledejte <code>CallbackDataID</code>: SE si v něm volá FE kvůli výrazu, který sám neumí (typicky <code>IF</code> v iterátoru).</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Je to zjednodušení.</strong> Pravidlo dává první směr, ne diagnózu. Například čas volání <code>CallbackDataID</code> se započítá do SE, i když ho způsobil DAX. A desítky drobných dotazů do SE obvykle prozrazují neefektivní míru, ne špatný model. Vždy se podívejte i na počet dotazů do SE a na jejich text. Postup hledání příčiny krok za krokem a vzory, jak pomalé míry přepsat, ukazuje <a href="goc6441_05_ladeni.html">kapitola 5</a>.</div></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Čím víc práce zůstane na Formula Engine, tím pomalejší dotaz. Cílem optimalizace DAX je napsat výpočet tak, aby ho co nejvíc zvládl Storage Engine.</div></div>
+    </div>
+
+    <!-- 4.5 -->
+    <div class="section" id="sec-value-encoding" data-toc="Value Encoding">
+      <div class="section-header"><div class="section-num">4.5</div><h2>Komprese VertiPaq: Value Encoding</h2></div>
+      <p>Výkon dotazů úzce souvisí s velikostí dat: čím méně paměti sloupec zabírá, tím rychleji ho Storage Engine přečte. VertiPaq proto každý sloupec komprimuje. Používá tři techniky. První z nich je <strong>Value Encoding</strong>, kterou používá u celočíselných hodnot, a to i u typu pevné desetinné číslo (měna), který se ukládá jako celé číslo.</p>
+      <p>Princip: od všech hodnot sloupce odečte nejnižší hodnotu. Tím zmenší rozsah čísel, a tedy i počet bitů potřebných na jejich uložení.</p>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 720 410" role="img" aria-labelledby="dg-g4-value">
+          <title id="dg-g4-value">Value Encoding: od sloupce Unit Price se odečte minimum 194; maximum klesne z 216 (8 bitů) na 22 (5 bitů)</title>
+          <defs><marker id="dg-g4-arr-value" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <rect class="box-navy" x="20" y="10" width="180" height="34"/>
+          <text class="t-head t-light" x="190" y="33" text-anchor="end">Unit Price</text>
+          <rect class="box-grey" x="20" y="44" width="180" height="32"/>
+          <text class="t-mono" x="190" y="65" text-anchor="end">212</text>
+          <rect class="box-grey" x="20" y="76" width="180" height="32"/>
+          <text class="t-mono" x="190" y="97" text-anchor="end">197</text>
+          <rect class="box-grey" x="20" y="108" width="180" height="32"/>
+          <text class="t-mono" x="190" y="129" text-anchor="end">214</text>
+          <rect class="box-grey" x="20" y="140" width="180" height="32"/>
+          <text class="t-mono" x="190" y="161" text-anchor="end">197</text>
+          <rect class="box-grey" x="20" y="172" width="180" height="32"/>
+          <text class="t-mono" x="190" y="193" text-anchor="end">214</text>
+          <rect class="box-grey" x="20" y="204" width="180" height="32"/>
+          <text class="t-mono" x="190" y="225" text-anchor="end">197</text>
+          <rect class="hl" x="20" y="236" width="180" height="32"/>
+          <text class="t-head t-light" x="190" y="257" text-anchor="end">194</text>
+          <rect class="box-grey" x="20" y="268" width="180" height="32"/>
+          <text class="t-mono" x="190" y="289" text-anchor="end">197</text>
+          <rect class="box-grey" x="20" y="300" width="180" height="32"/>
+          <text class="t-mono" x="190" y="321" text-anchor="end">216</text>
+          <rect class="hl" x="520" y="10" width="180" height="34"/>
+          <text class="t-head t-light" x="690" y="33" text-anchor="end">Unit Price − 194</text>
+          <rect class="box-grey" x="520" y="44" width="180" height="32"/>
+          <text class="t-mono" x="690" y="65" text-anchor="end">18</text>
+          <rect class="box-grey" x="520" y="76" width="180" height="32"/>
+          <text class="t-mono" x="690" y="97" text-anchor="end">3</text>
+          <rect class="box-grey" x="520" y="108" width="180" height="32"/>
+          <text class="t-mono" x="690" y="129" text-anchor="end">20</text>
+          <rect class="box-grey" x="520" y="140" width="180" height="32"/>
+          <text class="t-mono" x="690" y="161" text-anchor="end">3</text>
+          <rect class="box-grey" x="520" y="172" width="180" height="32"/>
+          <text class="t-mono" x="690" y="193" text-anchor="end">20</text>
+          <rect class="box-grey" x="520" y="204" width="180" height="32"/>
+          <text class="t-mono" x="690" y="225" text-anchor="end">3</text>
+          <rect class="box-grey" x="520" y="236" width="180" height="32"/>
+          <text class="t-mono" x="690" y="257" text-anchor="end">0</text>
+          <rect class="box-grey" x="520" y="268" width="180" height="32"/>
+          <text class="t-mono" x="690" y="289" text-anchor="end">3</text>
+          <rect class="box-grey" x="520" y="300" width="180" height="32"/>
+          <text class="t-mono" x="690" y="321" text-anchor="end">22</text>
+          <line class="line" x1="230" y1="190" x2="488" y2="190" marker-end="url(#dg-g4-arr-value)"/>
+          <text class="t-head" x="360" y="176" text-anchor="middle">Value Encoding</text>
+          <text class="t-small" x="360" y="212" text-anchor="middle">hodnota − minimum (194)</text>
+          <rect class="box-dim" x="20" y="346" width="180" height="56" rx="6"/>
+          <text class="t-head" x="110" y="370" text-anchor="middle">Max 216</text>
+          <text class="t-small" x="110" y="390" text-anchor="middle">8 bitů</text>
+          <rect class="box-dim" x="520" y="346" width="180" height="56" rx="6"/>
+          <text class="t-head" x="610" y="370" text-anchor="middle">Max 22</text>
+          <text class="t-small" x="610" y="390" text-anchor="middle">5 bitů</text>
+        </svg>
+        <figcaption>Zvýrazněná hodnota 194 je minimum sloupce; po jejím odečtení stačí na každou hodnotu 5 bitů místo 8.</figcaption>
+      </figure>
+
+      <p>Na číslo 216 je potřeba 8 bitů (2<sup>8</sup> = 256), na číslo 22 stačí 5 bitů (2<sup>5</sup> = 32).</p>
+
+      <ul>
+        <li><strong>Zpětný výpočet:</strong> když dotaz sloupec použije, k uložené hodnotě se zase přičte 194 a vznikne původní hodnota.</li>
+        <li><strong>Paměť za CPU:</strong> úspora tří bitů na řádek vypadá malá, ale u milionů řádků je výrazná. Platí se za ni trochou výpočetního času při čtení.</li>
+        <li><strong>Matematické vazby:</strong> odečtení minima je nejjednodušší případ. VertiPaq mezi hodnotami sloupce hledá vztahy sám a podle nich kompresi volí.</li>
+      </ul>
+    </div>
+
+    <!-- 4.6 -->
+    <div class="section" id="sec-dictionary" data-toc="Dictionary Encoding">
+      <div class="section-header"><div class="section-num">4.6</div><h2>Dictionary Encoding a kardinalita</h2></div>
+      <p>Druhá technika, <strong>Dictionary Encoding</strong> (také <em>Hash Encoding</em>), je nejčastější kompresí textu. Nahradí hodnoty sloupce slovníkem a indexy: každá unikátní hodnota dostane číslo a do sloupce se ukládají jen tato čísla. Místo textu „Europe“ v každém řádku se tak uloží jen jeho index, třeba 1.</p>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 760 375" role="img" aria-labelledby="dg-g4-dict">
+          <title id="dg-g4-dict">Dictionary Encoding: textový sloupec Color se nahradí sloupcem Color Id s čísly 0 až 3 a slovníkem, kde je každá barva jen jednou</title>
+          <defs><marker id="dg-g4-arr-dict" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <rect class="box-navy" x="20" y="40" width="150" height="34"/>
+          <text class="t-head t-light" x="30" y="63" text-anchor="start">Color</text>
+          <rect class="box-grey" x="20" y="74" width="150" height="32"/>
+          <text x="30" y="95" text-anchor="start">Red</text>
+          <rect class="box-grey" x="20" y="106" width="150" height="32"/>
+          <text x="30" y="127" text-anchor="start">Red</text>
+          <rect class="box-grey" x="20" y="138" width="150" height="32"/>
+          <text x="30" y="159" text-anchor="start">White</text>
+          <rect class="box-grey" x="20" y="170" width="150" height="32"/>
+          <text x="30" y="191" text-anchor="start">Black</text>
+          <rect class="box-grey" x="20" y="202" width="150" height="32"/>
+          <text x="30" y="223" text-anchor="start">Blue</text>
+          <rect class="box-grey" x="20" y="234" width="150" height="32"/>
+          <text x="30" y="255" text-anchor="start">Red</text>
+          <rect class="box-grey" x="20" y="266" width="150" height="32"/>
+          <text x="30" y="287" text-anchor="start">Blue</text>
+          <rect class="box-grey" x="20" y="298" width="150" height="32"/>
+          <text x="30" y="319" text-anchor="start">Black</text>
+          <rect class="box-grey" x="20" y="330" width="150" height="32"/>
+          <text x="30" y="351" text-anchor="start">Black</text>
+          <line class="line" x1="188" y1="200" x2="358" y2="200" marker-end="url(#dg-g4-arr-dict)"/>
+          <text class="t-small" x="273" y="188" text-anchor="middle">Dictionary Encoding</text>
+          <rect class="hl" x="380" y="40" width="130" height="34"/>
+          <text class="t-head t-light" x="500" y="63" text-anchor="end">Color Id</text>
+          <rect class="box-grey" x="380" y="74" width="130" height="32"/>
+          <text class="t-mono" x="500" y="95" text-anchor="end">0</text>
+          <rect class="box-grey" x="380" y="106" width="130" height="32"/>
+          <text class="t-mono" x="500" y="127" text-anchor="end">0</text>
+          <rect class="box-grey" x="380" y="138" width="130" height="32"/>
+          <text class="t-mono" x="500" y="159" text-anchor="end">1</text>
+          <rect class="box-grey" x="380" y="170" width="130" height="32"/>
+          <text class="t-mono" x="500" y="191" text-anchor="end">2</text>
+          <rect class="box-grey" x="380" y="202" width="130" height="32"/>
+          <text class="t-mono" x="500" y="223" text-anchor="end">3</text>
+          <rect class="box-grey" x="380" y="234" width="130" height="32"/>
+          <text class="t-mono" x="500" y="255" text-anchor="end">0</text>
+          <rect class="box-grey" x="380" y="266" width="130" height="32"/>
+          <text class="t-mono" x="500" y="287" text-anchor="end">3</text>
+          <rect class="box-grey" x="380" y="298" width="130" height="32"/>
+          <text class="t-mono" x="500" y="319" text-anchor="end">2</text>
+          <rect class="box-grey" x="380" y="330" width="130" height="32"/>
+          <text class="t-mono" x="500" y="351" text-anchor="end">2</text>
+          <text class="t-head" x="560" y="28">Slovník</text>
+          <rect class="hl" x="560" y="40" width="50" height="34"/>
+          <text class="t-head t-light" x="600" y="63" text-anchor="end">Id</text>
+          <rect class="hl" x="610" y="40" width="130" height="34"/>
+          <text class="t-head t-light" x="620" y="63">Color</text>
+          <rect class="box-grey" x="560" y="74" width="50" height="32"/>
+          <text class="t-mono" x="600" y="95" text-anchor="end">0</text>
+          <rect class="box-grey" x="610" y="74" width="130" height="32"/>
+          <text x="620" y="95">Red</text>
+          <rect class="box-grey" x="560" y="106" width="50" height="32"/>
+          <text class="t-mono" x="600" y="127" text-anchor="end">1</text>
+          <rect class="box-grey" x="610" y="106" width="130" height="32"/>
+          <text x="620" y="127">White</text>
+          <rect class="box-grey" x="560" y="138" width="50" height="32"/>
+          <text class="t-mono" x="600" y="159" text-anchor="end">2</text>
+          <rect class="box-grey" x="610" y="138" width="130" height="32"/>
+          <text x="620" y="159">Black</text>
+          <rect class="box-grey" x="560" y="170" width="50" height="32"/>
+          <text class="t-mono" x="600" y="191" text-anchor="end">3</text>
+          <rect class="box-grey" x="610" y="170" width="130" height="32"/>
+          <text x="620" y="191">Blue</text>
+        </svg>
+        <figcaption>Ve sloupci zůstanou jen indexy, každá barva je ve slovníku jen jednou.</figcaption>
+      </figure>
+
+      <p>Čtyři různé hodnoty, takže na uložení indexu stačí 2 bity (2<sup>2</sup> = 4).</p>
+
+      <h3>Co z toho plyne</h3>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Hodnoty nahradí celočíselný index</strong>U textu vznikne seznam unikátních hodnot. S celými čísly se vnitřnímu kódu enginu pracuje snáz a dá se lépe optimalizovat.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>VertiPaq je nezávislý na datových typech</strong>U slovníkového kódování jsou ve sloupci vždy jen indexy. Datový typ ovlivní jen velikost slovníku.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Velikost určuje kardinalita</strong>Tedy počet unikátních hodnot, ne velikost a typ dat. Počet bitů na jednu hodnotu je počet bitů indexu: 4 hodnoty → 2 bity.</div></div>
+
+      <h3>Kardinalita: klíčový faktor</h3>
+      <p>Pro představu, jak moc záleží na počtu unikátních hodnot, porovnejte tři typické sloupce v tabulce faktů s miliony řádků:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Sloupec</th><th>Kardinalita</th><th>Komprese</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Země nebo region zákazníka</strong></td><td>nízká: jednotky až stovky hodnot</td><td>výborná: malý slovník a krátký index, pro 256 hodnot stačí 8 bitů na řádek</td></tr>
+          <tr><td><strong>Číslo objednávky, ID zákazníka</strong></td><td>vysoká: statisíce až miliony hodnot</td><td>slabá: s každou novou hodnotou roste slovník i délka indexu</td></tr>
+          <tr><td><strong>GUID</strong></td><td>maximální: každý řádek má jinou hodnotu</td><td>skoro žádná: slovník je stejně velký jako data samotná</td></tr>
+        </tbody>
+      </table></div>
+      <p class="table-caption">Orientační srovnání. Skutečnou velikost sloupců v konkrétním modelu změří VertiPaq Analyzer (4.11).</p>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div><strong>Nižší kardinalita</strong> znamená menší sloupec, nižší nároky na paměť a rychlejší čtení. Do stejné paměti RAM se vejde víc dat, když se v nich hodnoty opakují.</div></div>
+    </div>
+
+    <!-- 4.7 -->
+    <div class="section" id="sec-rle" data-toc="Run Length Encoding">
+      <div class="section-header"><div class="section-num">4.7</div><h2>Run Length Encoding (RLE)</h2></div>
+      <p>Třetí technika zmenší data tím, že vynechá opakované hodnoty jdoucí po sobě. Místo každého řádku si uloží jen hodnotu, řádek, kde její „běh“ začíná, a kolikrát se opakuje. Z posloupnosti 1, 1, 1, 1, 2, 2, 3, 3, 3 tak zbudou tři dvojice: (1, 4×), (2, 2×), (3, 3×).</p>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 760 350" role="img" aria-labelledby="dg-g4-rle">
+          <title id="dg-g4-rle">Run Length Encoding: sloupec Quarter s 310 opakováními Q1 a 290 opakováními Q2 se uloží jako tabulka Quarter, Start, Count se dvěma řádky</title>
+          <defs><marker id="dg-g4-arr-rle" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <rect class="box-navy" x="20" y="10" width="130" height="32"/>
+          <text class="t-head t-light" x="30" y="31" text-anchor="start">Quarter</text>
+          <rect class="box-grey" x="20" y="42" width="130" height="30"/>
+          <text x="30" y="61" text-anchor="start">Q1</text>
+          <rect class="box-grey" x="20" y="72" width="130" height="30"/>
+          <text x="30" y="91" text-anchor="start">Q1</text>
+          <rect class="box-grey" x="20" y="102" width="130" height="30"/>
+          <text x="30" y="121" text-anchor="start">Q1</text>
+          <rect class="box-grey" x="20" y="132" width="130" height="30"/>
+          <text x="30" y="151" text-anchor="start">Q1</text>
+          <rect class="box-grey" x="20" y="162" width="130" height="30"/>
+          <text x="30" y="181" text-anchor="start">…</text>
+          <rect class="box-grey" x="20" y="192" width="130" height="30"/>
+          <text x="30" y="211" text-anchor="start">Q2</text>
+          <rect class="box-grey" x="20" y="222" width="130" height="30"/>
+          <text x="30" y="241" text-anchor="start">Q2</text>
+          <rect class="box-grey" x="20" y="252" width="130" height="30"/>
+          <text x="30" y="271" text-anchor="start">Q2</text>
+          <rect class="box-grey" x="20" y="282" width="130" height="30"/>
+          <text x="30" y="301" text-anchor="start">Q2</text>
+          <rect class="box-grey" x="20" y="312" width="130" height="30"/>
+          <text x="30" y="331" text-anchor="start">…</text>
+          <path class="line-accent" d="M156,45 H166 V189 H156 M166,117 H174"/>
+          <text class="t-head" x="182" y="122">310×</text>
+          <path class="line-accent" d="M156,195 H166 V339 H156 M166,267 H174"/>
+          <text class="t-head" x="182" y="272">290×</text>
+          <line class="line" x1="250" y1="200" x2="418" y2="200" marker-end="url(#dg-g4-arr-rle)"/>
+          <text class="t-small" x="334" y="188" text-anchor="middle">RLE</text>
+          <rect class="box-navy" x="440" y="120" width="110" height="34"/>
+          <text class="t-head t-light" x="450" y="143" text-anchor="start">Quarter</text>
+          <rect class="box-grey" x="440" y="154" width="110" height="32"/>
+          <text x="450" y="175" text-anchor="start">Q1</text>
+          <rect class="box-grey" x="440" y="186" width="110" height="32"/>
+          <text x="450" y="207" text-anchor="start">Q2</text>
+          <rect class="box-grey" x="440" y="218" width="110" height="32"/>
+          <text x="450" y="239" text-anchor="start">…</text>
+          <rect class="box-navy" x="550" y="120" width="90" height="34"/>
+          <text class="t-head t-light" x="630" y="143" text-anchor="end">Start</text>
+          <rect class="box-grey" x="550" y="154" width="90" height="32"/>
+          <text class="t-mono" x="630" y="175" text-anchor="end">1</text>
+          <rect class="box-grey" x="550" y="186" width="90" height="32"/>
+          <text class="t-mono" x="630" y="207" text-anchor="end">311</text>
+          <rect class="box-grey" x="550" y="218" width="90" height="32"/>
+          <text class="t-mono" x="630" y="239" text-anchor="end">…</text>
+          <rect class="box-navy" x="640" y="120" width="90" height="34"/>
+          <text class="t-head t-light" x="720" y="143" text-anchor="end">Count</text>
+          <rect class="box-grey" x="640" y="154" width="90" height="32"/>
+          <text class="t-mono" x="720" y="175" text-anchor="end">310</text>
+          <rect class="box-grey" x="640" y="186" width="90" height="32"/>
+          <text class="t-mono" x="720" y="207" text-anchor="end">290</text>
+          <rect class="box-grey" x="640" y="218" width="90" height="32"/>
+          <text class="t-mono" x="720" y="239" text-anchor="end">…</text>
+        </svg>
+        <figcaption>Oranžové závorky označují běhy stejných hodnot; každý běh se uloží jako jeden řádek se začátkem a počtem opakování.</figcaption>
+      </figure>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Účinnost RLE závisí na tom, jak dlouhé jsou běhy stejných hodnot, a tedy i na <strong>seřazení</strong> dat. Když se hodnoty rychle střídají, komprese je malá. Když se skoro neopakují, je RLE k ničemu a VertiPaq ho nepoužije. Výsledek nikdy nepřesáhne původní velikost sloupce.</div></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div><strong>Pořadí řádků volí VertiPaq sám.</strong> Při zpracování každého segmentu hledá takové seřazení, které dá nejlepší kompresi, a na hledání má omezený čas. V Power BI se pořadí ručně nastavit nedá. Pomoci může, když zdroj posílá data už seřazená podle sloupců s nízkou kardinalitou. V Analysis Services lze navíc nastavením serveru prodloužit čas, který VertiPaq hledání pořadí věnuje.</div></div>
+    </div>
+
+    <!-- 4.8 -->
+    <div class="section" id="sec-faktory" data-toc="Faktory komprese">
+      <div class="section-header"><div class="section-num">4.8</div><h2>Faktory ovlivňující kompresi</h2></div>
+      <p>Ze tří technik komprese vyplývá, co rozhoduje o velikosti modelu:</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Faktor</th><th>Jak působí</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Kardinalita sloupce</strong></td><td>Počet unikátních hodnot. Hlavní faktor velikosti sloupce.</td></tr>
+          <tr><td><strong>Počet řádků v tabulce</strong></td><td>Delší sloupce a víc běhů RLE.</td></tr>
+          <tr><td><strong>Datový typ sloupce</strong></td><td>Ovlivňuje velikost slovníku a to, zda jde použít Value Encoding (viz 4.10).</td></tr>
+          <tr><td><strong>Distribuce hodnot</strong></td><td>Komprese závisí na pořadí řádků. Rychle se měnící, neseřazené hodnoty se skoro nezkomprimují.</td></tr>
+          <tr><td><strong>Počítané sloupce</strong></td><td>Komprimují se až jako poslední a VertiPaq podle nich nemůže řádky seřadit. Je lepší je napočítat ve zdroji nebo v Power Query.</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div><strong>Datum a čas rozdělte do dvou sloupců.</strong> Sloupec s datem i časem má skoro tolik unikátních hodnot jako řádků. Samotné datum má za rok jen 365 hodnot a samotný čas (na sekundy) nejvýš 86 400, takže kardinalita obou sloupců výrazně klesne.</div></div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Jak velký rozdíl to dělá v praxi?</div>
+        <div class="collapsible-body">
+          <p>Sloupec ID se 100 miliony unikátních čísel zabral ve VertiPaq zhruba <strong>3 GB</strong>. Po rozdělení na dva sloupce s nižší kardinalitou klesla velikost zhruba na <strong>200 MB</strong>.</p>
+          <p>Princip je stejný jako u data a času: každá z obou částí má mnohem méně unikátních hodnot než původní sloupec, takže jejich slovníky jsou malé a indexy krátké.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4.9 -->
+    <div class="section" id="sec-relace-vertipaq" data-toc="VertiPaq a relace">
+      <div class="section-header"><div class="section-num">4.9</div><h2>VertiPaq a relace</h2></div>
+      <p>Relace se ve VertiPaq neukládá jako odkaz mezi tabulkami, ale jako samostatná malá struktura, tzv. <strong>relační tabulka</strong>. Ta pro každou hodnotu klíče na straně N (cizí klíč ve faktech) říká, kterému <strong>číslu řádku</strong> tabulky na straně 1 odpovídá.</p>
+
+      <div class="table-row">
+        <div class="table-wrap"><table class="compact">
+          <thead><tr><th class="n">ProductKey</th><th class="n">Amount</th></tr></thead>
+          <tbody>
+            <tr><td class="n">1</td><td class="n">25,00</td></tr>
+            <tr><td class="n">2</td><td class="n">12,50</td></tr>
+            <tr><td class="n">3</td><td class="n">2,25</td></tr>
+            <tr><td class="n">3</td><td class="n">2,50</td></tr>
+            <tr class="hl"><td class="n">4</td><td class="n">14,00</td></tr>
+            <tr class="hl"><td class="n">5</td><td class="n">25,00</td></tr>
+          </tbody>
+        </table></div>
+        <div class="table-wrap"><table class="compact">
+          <thead><tr><th class="n">Řádek</th><th class="n">ProductKey</th><th>Product</th></tr></thead>
+          <tbody>
+            <tr><td class="n">1</td><td class="n">1</td><td>Coffee</td></tr>
+            <tr><td class="n">2</td><td class="n">2</td><td>Pasta</td></tr>
+            <tr><td class="n">3</td><td class="n">3</td><td>Tomato</td></tr>
+            <tr class="hl"><td class="n">4</td><td class="n">(prázdné)</td><td>(prázdné)</td></tr>
+          </tbody>
+        </table></div>
+        <div class="table-wrap"><table class="compact">
+          <thead><tr><th class="n">ProductKey</th><th class="n">→ Řádek</th></tr></thead>
+          <tbody>
+            <tr><td class="n">1</td><td class="n">1</td></tr>
+            <tr><td class="n">2</td><td class="n">2</td></tr>
+            <tr><td class="n">3</td><td class="n">3</td></tr>
+            <tr class="hl"><td class="n">4</td><td class="n">4</td></tr>
+            <tr class="hl"><td class="n">5</td><td class="n">4</td></tr>
+          </tbody>
+        </table></div>
+      </div>
+      <p class="table-caption">Vlevo faktová tabulka Sales, uprostřed dimenze Products s čísly řádků, vpravo relační tabulka: hodnota ProductKey ze Sales → číslo řádku v Products. Klíče 4 a 5 v dimenzi chybí, a tak míří na prázdný řádek.</p>
+
+      <ul>
+        <li><strong>Mapování čísel řádků</strong> je rychlé: při filtrování dimenze engine z relační tabulky hned ví, které hodnoty klíče ve faktech má hledat.</li>
+        <li><strong>Klíč bez protějšku</strong> míří na zvláštní prázdný řádek dimenze (BLANK). Proto se ve vizuálech objevuje „(prázdné)“, viz níže.</li>
+        <li><strong>Primární klíč</strong> dimenze (každá hodnota jiná) se skoro nezkomprimuje. <strong>Cizí klíč</strong> ve faktech se opakuje, a komprimuje se proto dobře.</li>
+        <li><strong>Uživatelské hierarchie</strong> si VertiPaq také předpočítá, ale využívají je jen dotazy MDX (například kontingenční tabulka v Excelu). DAX s nimi nepracuje.</li>
+      </ul>
+
+      <h3>Referenční integrita a prázdný řádek</h3>
+      <p>Referenční integrita znamená, že ke každé hodnotě klíče na straně N existuje řádek na straně 1. V praxi to neplatí vždy. Podívejte se na malý příklad:</p>
+
+      <figure class="figure diagram narrow">
+        <svg viewBox="0 0 640 240" role="img" aria-labelledby="dg-g4-sirotci">
+          <title id="dg-g4-sirotci">Tabulky Sales a Product: řádky Sales s ProductId 1 až 3 vedou na Rohlík, Rajče a Máslo; sirotci s ProductId 4 (355) a 5 (243) nemají protějšek a vedou na prázdný řádek tabulky Product.</title>
+          <defs><marker id="dg-g4-arr-s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <text class="t-head" x="20" y="26">Sales</text>
+          <text class="t-head" x="380" y="26">Product</text>
+          <rect class="box-navy" x="20" y="38" width="210" height="26"/>
+          <text class="t-light" x="122" y="56" text-anchor="end">ProductId</text>
+          <text class="t-light" x="222" y="56" text-anchor="end">Quantity</text>
+          <rect class="box" x="20" y="64" width="210" height="30"/>
+          <text x="122" y="81" text-anchor="end">1</text>
+          <text x="222" y="81" text-anchor="end">100</text>
+          <rect class="box" x="20" y="94" width="210" height="30"/>
+          <text x="122" y="111" text-anchor="end">2</text>
+          <text x="222" y="111" text-anchor="end">345</text>
+          <rect class="box" x="20" y="124" width="210" height="30"/>
+          <text x="122" y="141" text-anchor="end">3</text>
+          <text x="222" y="141" text-anchor="end">532</text>
+          <rect class="box-bad" x="20" y="154" width="210" height="30"/>
+          <text x="122" y="171" text-anchor="end">4</text>
+          <text x="222" y="171" text-anchor="end">355</text>
+          <rect class="box-bad" x="20" y="184" width="210" height="30"/>
+          <text x="122" y="201" text-anchor="end">5</text>
+          <text x="222" y="201" text-anchor="end">243</text>
+          <rect class="box-navy" x="380" y="38" width="250" height="26"/>
+          <text class="t-light" x="482" y="56" text-anchor="end">ProductId</text>
+          <text class="t-light" x="498" y="56">ProductName</text>
+          <rect class="box" x="380" y="64" width="250" height="30"/>
+          <text x="482" y="81" text-anchor="end">1</text>
+          <text x="498" y="81">Rohlík</text>
+          <rect class="box" x="380" y="94" width="250" height="30"/>
+          <text x="482" y="111" text-anchor="end">2</text>
+          <text x="498" y="111">Rajče</text>
+          <rect class="box" x="380" y="124" width="250" height="30"/>
+          <text x="482" y="141" text-anchor="end">3</text>
+          <text x="498" y="141">Máslo</text>
+          <rect class="box-fact" x="380" y="154" width="250" height="30"/>
+          <text x="482" y="171" text-anchor="end">(prázdné)</text>
+          <text x="498" y="171">(prázdné)</text>
+          <path class="line" d="M234,79 L374,79" marker-end="url(#dg-g4-arr-s)"/>
+          <path class="line" d="M234,109 L374,109" marker-end="url(#dg-g4-arr-s)"/>
+          <path class="line" d="M234,139 L374,139" marker-end="url(#dg-g4-arr-s)"/>
+          <path class="line-accent" d="M234,169 L374,169" marker-end="url(#dg-g4-arr-s)"/>
+          <path class="line-accent" d="M234,199 L374,173" marker-end="url(#dg-g4-arr-s)"/>
+          <text class="t-small" x="380" y="226">virtuální prázdný řádek pro sirotky</text>
+        </svg>
+        <figcaption>Sirotci 4 a 5 nemají v Product svůj řádek, a tak je Power BI při importu přiřadí k prázdnému řádku.</figcaption>
+      </figure>
+
+      <p>Produkty 4 a 5 nemají v tabulce Product protějšek. Takovým řádkům se říká <strong>sirotci</strong>. V režimu Import je Power BI neztratí: relační tabulka je nasměruje na prázdný řádek dimenze. Ve vizuálu podle názvu produktu se pak objeví řádek „(prázdné)“ s množstvím 355 + 243 = 598 a celkový součet 1 575 zůstane správný.</p>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div><strong>Náhradní text místo „(prázdné)“.</strong> Popisek prázdného řádku ve vizuálu přejmenovat nejde. Nejčistší je doplnit chybějící produkty do dimenze už při načtení dat (třeba řádek „Neznámý produkt“). Pokud to nejde, pomůže v počítaném sloupci tabulky Sales <code>COALESCE ( RELATED ( Product[ProductName] ), "Neznámý produkt" )</code>: <code>RELATED</code> vrátí u sirotka BLANK a <code>COALESCE</code> ho nahradí textem. Funkce <code>RELATED</code> a <code>COALESCE</code> probírá GOC644, <a href="kapitola_05_calculate.html#sec-lookupvalue">kapitola 5.5</a>.</div></div>
+
+      <p>Když na relaci zapnete <em>Předpokládat referenční integritu</em> (u DirectQuery, viz <a href="goc6441_06_rezimy.html">téma 6</a>) a data integritu porušují, Power BI Desktop zobrazí ve vlastnostech relace žluté upozornění:</p>
+      <figure class="figure narrow">
+        <img src="img/s076_b.png" alt="Vlastnosti relace v Power BI Desktop: zaškrtnutá volba Předpokládat referenční integritu a pod ní žluté upozornění, že v tabulce DimProduct existují řádky bez odpovídajících řádků v DimProductSubcategory" loading="lazy" width="900" height="196">
+        <figcaption>Upozornění říká, ve které tabulce jsou řádky bez protějšku na druhé straně relace.</figcaption>
+      </figure>
+
+      <h3>Jak prázdný řádek počítají funkce DAX</h3>
+      <p>Prázdný řádek ovlivní výsledky funkcí, které vracejí hodnoty sloupce. Míru</p>
+      <div class="code-block"><pre>
+Počet produktů =
+COUNTROWS ( VALUES ( Product[ProductId] ) )
+</pre></div>
+      <p>napíšeme ve čtyřech variantách, pokaždé s jinou funkcí místo <code>VALUES</code>, a dáme je do tabulky podle produktu:</p>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Produkt</th><th class="n">DISTINCT</th><th class="n">VALUES</th><th class="n">ALLNOBLANKROW</th><th class="n">ALL</th></tr></thead>
+        <tbody>
+          <tr><td style="color:var(--faint)">(prázdné)</td><td class="n"></td><td class="n">1</td><td class="n">3</td><td class="n">4</td></tr>
+          <tr><td>Máslo</td><td class="n">1</td><td class="n">1</td><td class="n">3</td><td class="n">4</td></tr>
+          <tr><td>Rajče</td><td class="n">1</td><td class="n">1</td><td class="n">3</td><td class="n">4</td></tr>
+          <tr><td>Rohlík</td><td class="n">1</td><td class="n">1</td><td class="n">3</td><td class="n">4</td></tr>
+          <tr class="total"><td>Celkem</td><td class="n">3</td><td class="n">4</td><td class="n">3</td><td class="n">4</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Funkce</th><th>Kontext filtru</th><th>Prázdný řádek</th></tr></thead>
+        <tbody>
+          <tr><td><code>DISTINCT</code></td><td>respektuje</td><td>nezapočítá</td></tr>
+          <tr><td><code>VALUES</code></td><td>respektuje</td><td>započítá</td></tr>
+          <tr><td><code>ALLNOBLANKROW</code></td><td>ignoruje</td><td>nezapočítá</td></tr>
+          <tr><td><code>ALL</code></td><td>ignoruje</td><td>započítá</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Prázdný řádek započítají <code>VALUES</code> a <code>ALL</code>, <code>DISTINCT</code> a <code>ALLNOBLANKROW</code> ho vynechají. Proto se u <code>VALUES</code> celkový součet (4) liší od <code>DISTINCT</code> (3).</div></div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Jak zjistit, že tabulka hodnot je prázdná?</div>
+        <div class="collapsible-body">
+          <p>Funkce <code>ISEMPTY</code> vrací TRUE, když tabulka nemá žádný řádek. Zápis <code>ISEMPTY ( VALUES ( Product[Unit Price] ) )</code> je tedy totéž co <code>COUNTROWS ( VALUES ( Product[Unit Price] ) ) = 0</code>, jen je čitelnější.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4.10 -->
+    <div class="section" id="sec-datove-typy" data-toc="Datové typy a velikost">
+      <div class="section-header"><div class="section-num">4.10</div><h2>Vliv datových typů na velikost modelu</h2></div>
+      <p>O velikosti sloupce rozhoduje hlavně kardinalita, ale datový typ hraje roli také: číselné typy může VertiPaq uložit přes Value Encoding úplně bez slovníku, text vždy potřebuje slovník. A typ určuje i přesnost, takže špatná volba může kromě velikosti pokazit i výsledky.</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Typ</th><th>Jak se ukládá</th><th>Kdy je ideální</th><th>Na co pozor</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Celé číslo</strong> (Whole Number)</td><td>64bitové celé číslo; VertiPaq může použít Value Encoding</td><td>počty, klíče, ID</td><td>GUID ani textové kódy na celé číslo převést nejde. Nahraďte je náhradním celočíselným klíčem.</td></tr>
+          <tr><td><strong>Pevné desetinné číslo</strong> (Fixed Decimal, měna)</td><td>interně celé číslo se 4 desetinnými místy, takže i zde jde Value Encoding</td><td>peníze, ceny; součty jsou přesné</td><td>hodnoty s víc než 4 desetinnými místy (kurzy, poměry). Zbytek se zaokrouhlí.</td></tr>
+          <tr><td><strong>Desetinné číslo</strong> (Decimal Number)</td><td>64bitové číslo s plovoucí čárkou (cca 15 platných číslic)</td><td>technické a vědecké hodnoty, poměry s mnoha desetinnými místy</td><td>finanční částky: součty můžou mít drobné zaokrouhlovací odchylky. Mnoho desetinných míst navíc zvyšuje kardinalitu.</td></tr>
+          <tr><td><strong>Text</strong></td><td>vždy Dictionary Encoding; slovník roste s délkou a počtem hodnot</td><td>názvy, kategorie, popisy</td><td>čísla, klíče a GUID uložené jako text</td></tr>
+          <tr><td><strong>Datum/čas</strong>, <strong>Datum</strong></td><td>64bitová hodnota; typ Datum je datum/čas s nulovým časem</td><td>data a časy událostí</td><td>datum s časem v jednom sloupci (vysoká kardinalita, viz 4.8); data uložená jako text</td></tr>
+          <tr><td><strong>True/False</strong></td><td>dvě hodnoty, minimální kardinalita</td><td>příznaky ano/ne</td><td>textové „A“/„N“ jsou co do velikosti podobné, ale v DAX se s True/False pracuje pohodlněji</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Největší nepřátelé modelu</h3>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Sloupce GUID</div>
+        <div class="collapsible-body">
+          <p><strong>Problém:</strong> GUID je 128bitový identifikátor (16 bajtů) a každá jeho hodnota je jiná. Slovník je pak stejně velký jako samotná data a sloupec se téměř nezkomprimuje.</p>
+          <p><strong>Řešení:</strong> Pokud GUID do modelu nutně nepotřebujete, nenačítejte ho. Slouží-li jako klíč relace, nahraďte ho ve zdroji nebo v Power Query náhradním celočíselným klíčem. Pouhé skrytí sloupce nepomůže: skrytý sloupec je v modelu dál a zabírá stejně místa.</p>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Text místo celočíselných klíčů</div>
+        <div class="collapsible-body">
+          <p><strong>Příklad:</strong> ProductKey je uložen jako „PROD_001“ místo 1.</p>
+          <p><strong>Dopady:</strong> Text se komprimuje hůř a slovník je větší. Číselný klíč může VertiPaq uložit přes Value Encoding úplně bez slovníku.</p>
+          <p><strong>Řešení:</strong> Ve faktové tabulce a v relacích používejte celočíselné klíče. Textový kód nechte jen v dimenzní tabulce, kde se zobrazuje.</p>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Zbytečné sloupce s vysokou kardinalitou</div>
+        <div class="collapsible-body">
+          <p><strong>Příklad:</strong> Sloupec „FullDescription“ s milionem unikátních hodnot se v sestavách ani v DAX nepoužívá.</p>
+          <p><strong>Řešení:</strong> Odstraňte ho v Power Query (nebo ho vůbec nenačítejte ze zdroje). V Power Query s ním můžete dál pracovat, například ho použít pro jiný krok, a do modelu se nedostane. Skrytí sloupce v modelu velikost nezmenší.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4.11 -->
+    <div class="section" id="sec-vertipaq-analyzer" data-toc="VertiPaq Analyzer">
+      <div class="section-header"><div class="section-num">4.11</div><h2>VertiPaq Analyzer</h2></div>
+      <p>Odhadovat, co v modelu zabírá místo, není nutné. VertiPaq Analyzer to změří: přečte model a ukáže, kde se paměť plýtvá.</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Co to je</h4>
+          <div class="sub">a kde ho najdete</div>
+          <ul>
+            <li>Nástroj pro analýzu modelů Power BI, Power Pivot i Analysis Services Tabular.</li>
+            <li>Čte katalogové pohledy DMV (<em>Dynamic Management Views</em>).</li>
+            <li>Je součástí DAX Studia, Tabular Editoru 3 i nástroje Bravo.</li>
+            <li>Existuje i jako samostatný excelový soubor od SQLBI.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Co ukáže</h4>
+          <div class="sub">přehled celého modelu</div>
+          <ul>
+            <li>Velikost modelu a míru komprese.</li>
+            <li>Tabulky, sloupce, hierarchie a vztahy.</li>
+            <li>Datové typy a použité kódování.</li>
+            <li>Míry, počítané sloupce a tabulky.</li>
+            <li>Role.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>Jak ho spustit</h3>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Možnost A: v DAX Studiu (doporučeno)</strong>V Power BI Desktopu otevřete na kartě Externí nástroje DAX Studio, které se k modelu rovnou připojí. Pak na kartě Advanced zvolte <em>View Metrics</em>. Výsledek se zobrazí na záložce VertiPaq Analyzer Metrics.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Možnost B: samostatný excelový soubor</strong>Stáhněte ho ze stránky VertiPaq Analyzer na sqlbi.com. K modelu v Power BI Desktopu se připojí přes číslo portu jeho lokální instance (zjistíte ho v DAX Studiu), k modelu v Power BI Service přes koncový bod XMLA.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Čtení výstupu</strong>Seřaďte tabulky a sloupce podle velikosti. U každého sloupce vidíte kardinalitu, kódování (VALUE nebo HASH, tedy slovník), velikost dat, slovníku a hierarchií a podíl na celém modelu.</div></div>
+
+      <h3>Příklad: zaokrouhlení částky</h3>
+      <p>Sloupec <code>SalesAmount</code> v tabulce FactSales (3,4 mil. řádků) měl 68 708 unikátních hodnot. Po zaokrouhlení, jednou v Power Query a jednou v DAX, klesla kardinalita na 8 682:</p>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Sloupec</th><th class="n">Rows</th><th class="n">Cardinality</th><th class="n">Columns Total Size</th><th class="n">Data Size</th><th class="n">Dictionary Size</th><th class="n">Hierarchies Size</th><th class="n">% modelu</th></tr></thead>
+        <tbody>
+          <tr><td>SalesAmount</td><td class="n">3 406 089</td><td class="n">68 708</td><td class="n">9 277 512</td><td class="n">5 903 984</td><td class="n">2 823 816</td><td class="n">549 712</td><td class="n">11,39 %</td></tr>
+          <tr><td>SalesAmountPQ</td><td class="n">3 406 089</td><td class="n">8 682</td><td class="n">5 606 216</td><td class="n">5 189 120</td><td class="n">347 592</td><td class="n">69 504</td><td class="n">6,89 %</td></tr>
+          <tr><td>SalesAmountDAX</td><td class="n">3 406 089</td><td class="n">8 682</td><td class="n">5 606 216</td><td class="n">5 189 120</td><td class="n">347 592</td><td class="n">69 504</td><td class="n">6,89 %</td></tr>
+        </tbody>
+      </table></div>
+      <p class="table-caption">Výstup VertiPaq Analyzeru, velikosti v bajtech. Každý sloupec má 4 segmenty.</p>
+
+      <figure class="figure">
+        <img src="img/s180.png" alt="Výstup VertiPaq Analyzeru v Excelu pro sloupce SalesAmount, SalesAmountPQ a SalesAmountDAX s kardinalitou a velikostmi" loading="lazy" width="1400" height="194">
+        <figcaption>Takto vypadá původní výstup VertiPaq Analyzeru; řádek Celkový součet sčítá všechny tři sloupce.</figcaption>
+      </figure>
+
+      <p>Celková velikost sloupce klesla z 9,28 MB na 5,61 MB, tedy zhruba o <strong>40 %</strong>. Nejvíc se zmenšil slovník (z 2,8 MB na 0,35 MB), protože obsahuje jen unikátní hodnoty.</p>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Dvě poznámky k výstupu: <strong>kardinalita tabulky a kardinalita sloupce není totéž</strong> (tabulka má 3,4 mil. řádků, sloupec jen 8 682 unikátních hodnot). A ve výpisu si všimněte <strong>skrytých datumových tabulek</strong>, které vytváří automatické datum a čas. Zabírají překvapivě hodně místa.</div></div>
+
+      <h3>Co ve výstupu hledat</h3>
+      <ul>
+        <li><strong>Sloupce s velkou pamětí a vysokou kardinalitou:</strong> kandidáti na odstranění, zaokrouhlení nebo rozdělení.</li>
+        <li><strong>Textové sloupce, ve kterých jsou čísla:</strong> změňte typ na celé číslo.</li>
+        <li><strong>Sloupce GUID:</strong> odstraňte je, pokud nejsou nutné.</li>
+        <li><strong>Sloupce s kardinalitou blízkou počtu řádků a slovníkem velkým skoro jako data:</strong> komprese u nich skoro nefunguje. Téměř vždy jde o GUID, jiný jedinečný identifikátor nebo datum s časem.</li>
+      </ul>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Kontrolní postup: model je moc velký (třeba přes 1 GB)</div>
+        <div class="collapsible-body">
+          <ul>
+            <li>Spusťte VertiPaq Analyzer.</li>
+            <li>Najděte 10 největších sloupců.</li>
+            <li>Zjistěte jejich kardinalitu a datový typ.</li>
+            <li>Pokud má sloupec kardinalitu vyšší než polovina počtu řádků, zvažte, jestli ho opravdu potřebujete, nebo jestli jde kardinalitu snížit (zaokrouhlení, rozdělení, jiný typ).</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div><strong>Pravidlo 80/20:</strong> obvykle 80 % paměti zabírá 20 % sloupců. Zaměřte se na těch několik největších a dosáhnete velkých úspor.</div></div>
+    </div>
+
+    <!-- 4.12 -->
+    <div class="section" id="sec-velikost" data-toc="Menší model">
+      <div class="section-header"><div class="section-num">4.12</div><h2>Tipy na snížení velikosti dat při importu</h2></div>
+      <p>Menší model zabere méně paměti, rychleji se aktualizuje a rychleji počítá i vykresluje vizuály. Tipy jsou rozdělené do dvou skupin:</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Model a data</button>
+          <button class="tab-btn" type="button">Výpočty a metadata</button>
+        </div>
+        <div class="tab-panel">
+          <div class="step"><div class="step-num">1</div><div class="step-content"><strong>64bitová aplikace</strong>Power BI Desktop už existuje jen v 64bitové verzi. U Power Pivotu zvolte 64bitový Office, jinak je paměť silně omezená.</div></div>
+          <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Star schéma</strong>Bez nejednoznačných modelů, vazeb M:N a obousměrných filtrů (viz GOC644, <a href="kapitola_02_model.html">kapitola 2</a>).</div></div>
+          <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Vypnout automatické datum a čas</strong>A datum a čas rozdělit do dvou sloupců.</div></div>
+          <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Správné datové typy</strong>Celá čísla místo textu, desetinná čísla zaokrouhlená na potřebnou přesnost (viz 4.10).</div></div>
+          <div class="step"><div class="step-num">5</div><div class="step-content"><strong>Odstranit nepotřebné sloupce a řádky</strong>Jen sloupce, které jsou v sestavách nebo ve struktuře modelu, a jen historie, kterou opravdu potřebujete.</div></div>
+          <div class="step"><div class="step-num">6</div><div class="step-content"><strong>Vyloučit opakované hodnoty</strong>Stejnou informaci neukládejte víckrát.</div></div>
+          <div class="step"><div class="step-num">7</div><div class="step-content"><strong>Nenačítat pomocné dotazy</strong>U dotazů Power Query, které slouží jen ke slučování, vypněte <em>Povolit načítání</em>.</div></div>
+        </div>
+        <div class="tab-panel">
+          <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Míry místo číselných počítaných sloupců</strong>Míra se počítá až v dotazu a v modelu nezabírá paměť.</div></div>
+          <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Vlastní sloupce raději v Power Query</strong>Nebo rovnou ve zdroji. Počítané sloupce DAX se komprimují hůř a prodlužují aktualizaci.</div></div>
+          <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Zmenšit kardinalitu</strong>Pozor hlavně na datum s časem, desetinná čísla a ID.</div></div>
+          <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Agregovat data</strong>Případně vytvořit agregované tabulky v granularitě, kterou sestavy opravdu potřebují.</div></div>
+          <div class="step"><div class="step-num">5</div><div class="step-content"><strong>Jednoznačný identifikátor řádku jen tam, kde je potřeba</strong>U DirectQuery pak indexy na zdrojové databázi.</div></div>
+          <div class="step"><div class="step-num">6</div><div class="step-content"><strong>Analyzovat metadata modelu</strong>VertiPaq Analyzer ukáže, co zabírá nejvíc místa.</div></div>
+          <div class="step"><div class="step-num">7</div><div class="step-content"><strong>Vypnout Available in MDX</strong>U sloupců, které nepotřebujete v Excelu přes MDX, aspoň u primárních a cizích klíčů. Engine pro ně pak nevytváří hierarchie atributů (v tabulce z 4.11 sloupec Hierarchies Size). Nastavíte to v Tabular Editoru nebo v zobrazení TMDL.</div></div>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Skrytí sloupce nebo tabulky model nezmenší. Skryté objekty jsou v modelu dál a zabírají stejně paměti. Zmenší ho jen to, co do modelu vůbec nenačtete.</div></div>
+    </div>
+
+    <!-- Ověření -->
+    <div class="section" id="sec-overeni" data-toc="Ověřte si">
+      <div class="section-header"><div class="section-num">✔</div><h2>Ověřte si</h2></div>
+
+      <div class="quiz">
+        <div class="quiz-q">1. Proč column store spočítá <code>SUM ( Product[Unit Price] )</code> rychleji než řádkové úložiště?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Čte jen sloupec Unit Price, který leží v souvislém bloku paměti a je zkomprimovaný. Řádkové úložiště musí projít celé řádky včetně sloupců, které výpočet nepotřebuje.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">2. Sloupec má 9 řádků a 4 různé textové hodnoty. Kolik bitů zabere jeden index po Dictionary Encoding?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><strong>2 bity</strong>, protože 2<sup>2</sup> = 4. Délka textu ani počet řádků na tom nic nemění, rozhoduje kardinalita.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">3. Celočíselný sloupec obsahuje hodnoty od 1 000 do 1 030. Kolik bitů na hodnotu stačí po Value Encoding?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><strong>5 bitů.</strong> Po odečtení minima 1 000 zbudou hodnoty 0 až 30 a 2<sup>5</sup> = 32 pokryje všechny. Bez Value Encoding by číslo 1 030 potřebovalo 11 bitů.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">4. Proč se vyplatí rozdělit sloupec s datem a časem na dva?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Kombinace data a času má téměř tolik unikátních hodnot jako řádků. Samotné datum i samotný čas mají kardinalitu mnohem nižší, takže slovníky budou malé a indexy krátké.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">5. Kolega skryl v modelu nepoužívaný sloupec GUID, aby model zmenšil. Pomohlo to?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Ne. Skrytý sloupec je v modelu dál a zabírá stejně místa, jen ho uživatel nevidí v seznamu polí. Model zmenší jen odstranění sloupce v Power Query nebo jeho nenačtení ze zdroje.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">6. Jaký datový typ zvolíte pro částky v korunách a proč ne desetinné číslo?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><strong>Pevné desetinné číslo.</strong> Ukládá se jako celé číslo se 4 desetinnými místy, takže součty jsou přesné a VertiPaq může použít Value Encoding. Desetinné číslo s plovoucí čárkou může mít v součtech drobné zaokrouhlovací odchylky.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">7. Míra <code>SUMX ( Sales, IF ( Sales[Amount] &gt; 100, Sales[Amount] ) )</code> je pomalá, zatímco <code>SUMX ( Sales, Sales[Qty] * Sales[Price] )</code> rychlá. Proč, když jde v obou případech o iterátor?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Násobení dvou sloupců zvládne Storage Engine sám a paralelně. Podmínku <code>IF</code> neumí, takže si pro každý řádek volá Formula Engine (<code>CallbackDataID</code>). Jak takovou míru přepsat, ukazuje kapitola 5.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">8. Server Timings ukáže, že dotaz strávil 90 % času ve Storage Engine a jen pár procent ve Formula Engine. Kde začnete hledat příčinu?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Spíš v datech a modelu: kardinalita sloupců, velikost tabulek a relace. Jde ale jen o orientační pravidlo. Nejdřív zkontrolujte, jestli v xmSQL nejsou <code>CallbackDataID</code> nebo desítky drobných dotazů, které by ukazovaly na neefektivní DAX.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">9. Tabulka Product má tři produkty, ale Sales obsahuje i prodeje dvou produktů, které v Product chybí. Kolik řádků vrátí <code>COUNTROWS ( VALUES ( Product[ProductId] ) )</code> a kolik <code>COUNTROWS ( DISTINCT ( Product[ProductId] ) )</code>, když nic nefiltruje?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><strong>4 a 3.</strong> Relační tabulka nasměruje oba chybějící klíče na prázdný řádek dimenze. <code>VALUES</code> ho započítá, <code>DISTINCT</code> ho vynechá.</div>
+      </div>
+    </div>
+
+    <div class="collapsible">
+      <div class="collapsible-header">Kam dál – doporučené zdroje</div>
+      <div class="collapsible-body">
+        <ul>
+          <li><a href="https://learn.microsoft.com/power-bi/guidance/import-modeling-data-reduction" target="_blank" rel="noopener">Microsoft Learn: Data reduction techniques for Import modeling</a> – jak zmenšit importovaný model</li>
+          <li><a href="https://learn.microsoft.com/power-bi/connect-data/desktop-data-types" target="_blank" rel="noopener">Microsoft Learn: Data types in Power BI Desktop</a> – datové typy a jejich přesnost</li>
+          <li><a href="https://www.sqlbi.com/tools/vertipaq-analyzer/" target="_blank" rel="noopener">SQLBI: VertiPaq Analyzer</a> a článek <a href="https://www.sqlbi.com/articles/data-model-size-with-vertipaq-analyzer/" target="_blank" rel="noopener">Data Model Size with VertiPaq Analyzer</a></li>
+          <li><a href="https://www.sqlbi.com/articles/optimizing-high-cardinality-columns-in-vertipaq/" target="_blank" rel="noopener">SQLBI: Optimizing High Cardinality Columns in VertiPaq</a> – rozdělení sloupců s vysokou kardinalitou</li>
+          <li><a href="https://daxstudio.org/" target="_blank" rel="noopener">DAX Studio</a> – View Metrics, Server Timings a xmSQL</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="summary">
+      <h3>Shrnutí</h3>
+      <ul>
+        <li>VertiPaq je sloupcová in-memory databáze: každý sloupec ukládá zvlášť a zkomprimovaný, dotaz čte jen sloupce, které potřebuje.</li>
+        <li>DAX Engine = Formula Engine (jednovláknový, umí všechno) + Storage Engine (paralelní po segmentech, umí jen jednoduché věci). Cílem je nechat co nejvíc práce na SE.</li>
+        <li>Komprese: Value Encoding u celých čísel, Dictionary Encoding (slovník + indexy) a RLE pro běhy stejných hodnot. Účinnost RLE závisí na seřazení dat.</li>
+        <li>Velikost sloupce určuje hlavně kardinalita. Datum s časem rozdělte, částky zaokrouhlete, GUID a zbytečné sloupce nenačítejte.</li>
+        <li>Relace se ukládá jako relační tabulka: hodnota klíče ve faktech → číslo řádku dimenze. Klíč bez protějšku míří na prázdný řádek, který <code>VALUES</code> a <code>ALL</code> počítají, <code>DISTINCT</code> a <code>ALLNOBLANKROW</code> ne.</li>
+        <li>Pro peníze pevné desetinné číslo, pro klíče celé číslo. Skrytí sloupce model nezmenší.</li>
+        <li>VertiPaq Analyzer (v DAX Studiu přes View Metrics) ukáže velikost, kardinalitu a kódování každého sloupce. Obvykle 80 % paměti zabírá 20 % sloupců.</li>
+      </ul>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

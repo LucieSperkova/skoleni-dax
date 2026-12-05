@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Zabezpečení dat — GOC644</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu kapitol, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">Téma 9 / 10</div>
+      <h1>Zabezpečení dat</h1>
+      <div class="hero-subtitle">Kdo se k modelu dostane a co v něm uvidí: role, zabezpečení na úrovni řádků (RLS) se statickým i dynamickým filtrem, mapovací tabulka a zabezpečení objektů (OLS).</div>
+      <div class="hero-meta"><span>⏱ cca 45–60 minut</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>Po této kapitole budete umět</h3>
+      <ul>
+        <li>rozlišit přístup k modelu, zabezpečení řádků (RLS) a zabezpečení objektů (OLS),</li>
+        <li>vytvořit roli se statickým filtrem DAX a přiřadit do ní uživatele,</li>
+        <li>napsat dynamický filtr s <code>USERPRINCIPALNAME ()</code> a vědět, proč ne <code>USERNAME ()</code>,</li>
+        <li>řídit přístup přes mapovací tabulku, když smí uživatel vidět víc hodnot,</li>
+        <li>roli otestovat v Desktopu i ve službě a vyhnout se nejčastějším chybám.</li>
+      </ul>
+    </div>
+
+    <!-- 9.1 -->
+    <div class="section" id="sec-urovne" data-toc="Tři úrovně zabezpečení">
+      <div class="section-header"><div class="section-num">9.1</div><h2>Tři úrovně zabezpečení</h2></div>
+      <p class="lead">Zabezpečení dat v modelu má tři úrovně: od toho, <strong>kdo se k modelu vůbec dostane</strong>, přes to, <strong>které objekty</strong> v něm uvidí, až po jednotlivé <strong>řádky</strong>.</p>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Přístup k modelu</strong>V Power BI ho určují role v pracovním prostoru a sdílení, v Analysis Services role na serveru. Kdo přístup nemá, neuvidí nic.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>RLS: zabezpečení řádků</strong>(Row Level Security) Role má na tabulce filtr napsaný v DAX. Filtr se dál šíří relacemi do navázaných tabulek, stejně jako jakýkoli jiný filtr.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>OLS: zabezpečení objektů</strong>(Object Level Security) Skryje uživatelům celé tabulky nebo sloupce. Nastavuje se v Tabular Editoru nebo přímo v definici modelu (TMDL).</div></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Role <strong>definujete v modelu</strong> (v Power BI Desktopu). Uživatele do nich <strong>přiřazujete až ve službě</strong> Power BI, případně na serveru Analysis Services.</div></div>
+
+      <h3>Kdy RLS použít</h3>
+      <p>RLS se hodí všude, kde má více lidí pracovat se stejnou sestavou, ale každý smí vidět jen svou část dat. Typické případy:</p>
+      <ul>
+        <li><strong>Obchodníci</strong> vidí jen své prodeje nebo svůj region.</li>
+        <li><strong>Vedoucí</strong> vidí data svého týmu včetně podřízených (viz <a href="#sec-mapovani">9.4</a>, varianta C).</li>
+        <li><strong>Oddělení</strong> (finance, HR, pobočky) vidí jen svá čísla.</li>
+        <li><strong>Vedení firmy</strong> vidí všechno.</li>
+        <li><strong>Externí partneři nebo zákazníci</strong> vidí v samoobslužném portálu jen svá data.</li>
+      </ul>
+      <p>Bez RLS byste pro každou skupinu museli udržovat samostatný model nebo sestavu. S RLS je model jeden a role jen určují, které řádky kdo uvidí.</p>
+
+      <h3>Komu RLS platí</h3>
+      <p>Pracovní prostor v Power BI má čtyři role. RLS se uplatní jen na roli <strong>Prohlížející</strong> (Viewer). Správce, Člen a Přispěvatel smějí obsah prostoru upravovat, a proto vidí všechna data bez ohledu na role v modelu.</p>
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Role v pracovním prostoru</th><th>Platí pro ni RLS?</th></tr></thead>
+        <tbody>
+          <tr><td>Správce</td><td>ne, vidí vše</td></tr>
+          <tr><td>Člen</td><td>ne, vidí vše</td></tr>
+          <tr><td>Přispěvatel</td><td>ne, vidí vše</td></tr>
+          <tr><td>Prohlížející</td><td><strong>ano</strong></td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Kdo smí upravovat, vidí všechno.</strong> Autor sestav s rolí Člen nebo Přispěvatel uvidí v pracovním prostoru všechna data, i ta, která mu role v modelu zakazuje. Pokud má někdo sestavy tvořit, ale vidět jen svá data, nedávejte mu roli v pracovním prostoru s modelem. Dejte mu k sémantickému modelu jen oprávnění ke čtení a k sestavování (<em>Build</em>): sestavy pak vytvoří ve svém vlastním pracovním prostoru nad sdíleným modelem a RLS se na něj bude vztahovat.</div></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Power Pivot</strong> v Excelu žádné zabezpečení nemá. Kdo má sešit, má i všechna data v jeho modelu. Citlivá data proto patří do modelu v Power BI nebo v Analysis Services.</div></div>
+    </div>
+
+    <!-- 9.2 -->
+    <div class="section" id="sec-rls" data-toc="Role a RLS">
+      <div class="section-header"><div class="section-num">9.2</div><h2>Role a zabezpečení řádků (RLS)</h2></div>
+      <p>S RLS vidí každý uživatel v téže sestavě jen ty řádky, které odpovídají filtru jeho role. Sestava i model jsou pro všechny stejné, liší se jen data, která do výpočtů vstoupí. Nastavení má tři kroky:</p>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Roli definujete v Desktopu</strong>Modelování › Spravovat role. Vytvoříte roli, vyberete tabulku a napíšete filtr v DAX.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Uživatele přiřadíte ve službě</strong>U publikovaného sémantického modelu zvolíte Zabezpečení a do role přidáte osoby nebo skupiny.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Ověříte</strong>Funkcí Testovat jako roli, a to v Desktopu i ve službě (podrobně v sekci 9.5).</div></div>
+
+      <h3>Dialog Spravovat role</h3>
+      <figure class="figure">
+        <img src="img/s187.png" alt="Dialog Spravovat role: vlevo role Střední Evropa, uprostřed seznam tabulek s označenou tabulkou Store, vpravo výraz DAX filtru [CountryRegion] = &quot;CentralEurope&quot;" loading="lazy" width="1028" height="284">
+        <figcaption>Vlevo role, uprostřed tabulky modelu, vpravo filtr vybrané tabulky. Tabulka s filtrem má ikonu trychtýře.</figcaption>
+      </figure>
+
+      <p>Filtr můžete zadat ve <strong>výchozím editoru</strong>, kde podmínku poskládáte z rozbalovacích nabídek (sloupec, operátor, hodnota), nebo po kliknutí na <em>Přepnout na editor DAX</em> přímo jako výraz DAX. Dynamické filtry s <code>USERPRINCIPALNAME ()</code> a složitější podmínky jdou zapsat jen v editoru DAX. Argumenty funkcí se v něm oddělují čárkou i v jazykových prostředích, která jinak používají středník.</p>
+
+      <p>Role <strong>Střední Evropa</strong> má filtr na tabulce <code>Store</code>:</p>
+
+      <div class="code-block"><pre>
+[CountryRegion] = "CentralEurope"
+</pre></div>
+
+      <p>Filtr je obyčejný booleovský výraz, který se vyhodnotí pro každý řádek tabulky Store. Řádky, pro které vyjde FALSE, uživatel role neuvidí. Protože se filtr šíří relací Store → Sales, uvidí i jen prodeje obchodů ze střední Evropy.</p>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div><strong>Filtr dávejte na dimenzi, ne na fakta.</strong> Jeden filtr na dimenzi (například Store) se relacemi rozšíří do všech faktových tabulek, které s ní souvisejí: do prodejů, objednávek i rozpočtu. Kdybyste filtrovali přímo tabulku Sales, museli byste stejnou podmínku opakovat u každé další faktové tabulky a snadno byste na některou zapomněli. Filtr na menší dimenzi je navíc levnější na vyhodnocení.</div></div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Praktické poznámky k RLS</div>
+        <div class="collapsible-body">
+          <ul>
+            <li>Ideální je nastavit zabezpečení jednou v jednom sémantickém modelu a nad ním pak stavět další sestavy, které model jen používají.</li>
+            <li>Pokud v aplikaci nebo pracovním prostoru dáte uživatelům oprávnění obsah upravovat, RLS se na ně nevztahuje a uvidí všechna data.</li>
+            <li>RLS funguje i u modelů v režimu DirectQuery (například nad SQL Serverem). U živého připojení k Analysis Services se role definují v modelu Analysis Services, ne v Power BI.</li>
+            <li>Filtr role se šíří jen <strong>aktivními</strong> relacemi. Neaktivní relace (a <code>USERELATIONSHIP</code> v mírách) ho nepřenesou.</li>
+            <li>RLS platí i mimo sestavu: když Prohlížející s oprávněním k sestavování (Build) otevře model přes <em>Analyzovat v Excelu</em> nebo se k němu připojí jiným nástrojem, vidí také jen řádky své role.</li>
+            <li>Ve filtru můžete použít funkce, které vrací přihlášeného uživatele. Jaký formát vracejí, rozebírá sekce 9.3.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 9.3 -->
+    <div class="section" id="sec-filtr" data-toc="Statický a dynamický filtr">
+      <div class="section-header"><div class="section-num">9.3</div><h2>Statický a dynamický filtr</h2></div>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Statický filtr</h4>
+          <div class="sub">hodnota napsaná přímo v roli</div>
+          <ul>
+            <li>Manažer obchodu ve střední Evropě vidí jen záznamy střední Evropy.</li>
+            <li>Pro každý region potřebujete samostatnou roli.</li>
+            <li>Kdo vidí co, určuje to, do které role je uživatel přiřazen.</li>
+          </ul>
+          <div class="code-block"><pre>
+[Region] = "Central Europe"
+</pre></div>
+        </div>
+        <div class="compare-card alt">
+          <h4>Dynamický filtr</h4>
+          <div class="sub">hodnota podle přihlášeného uživatele</div>
+          <ul>
+            <li>Tabulka uživatelů určuje, co kdo vidí (například region).</li>
+            <li>Napojíte ji do modelu a filtrujete podle přihlášeného uživatele.</li>
+            <li>Stačí jedna role pro všechny, mění se jen data v tabulce.</li>
+          </ul>
+          <div class="code-block"><pre>
+[User] = USERPRINCIPALNAME ()
+</pre></div>
+        </div>
+      </div>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th></th><th>Statický filtr</th><th>Dynamický filtr</th></tr></thead>
+        <tbody>
+          <tr><td>Kde je hodnota</td><td>napsaná v roli</td><td>v tabulce uživatelů, porovnává se s přihlášeným uživatelem</td></tr>
+          <tr><td>Počet rolí</td><td>jedna pro každou skupinu (region, oddělení …)</td><td>obvykle jedna pro všechny</td></tr>
+          <tr><td>Změna přístupu</td><td>úprava role a nové publikování modelu</td><td>úprava dat v tabulce uživatelů, model se nemění</td></tr>
+          <tr><td>Vhodné pro</td><td>málo skupin, které se nemění</td><td>mnoho uživatelů, častá změna přístupů</td></tr>
+          <tr><td>Náročnost</td><td>jednoduchý filtr</td><td>potřebuje tabulku uživatelů a správně nastavené relace</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Statická role s více hodnotami</h3>
+      <p>Má-li role vidět víc hodnot, nemusíte skládat podmínky přes <code>||</code>. Stačí operátor <code>IN</code> s výčtem hodnot ve složených závorkách:</p>
+      <div class="code-block" data-title="Role DACH, filtr na tabulce Store"><pre>
+[Country] IN { "Germany", "Austria", "Switzerland" }
+</pre></div>
+      <p>Zápis je kratší a čitelnější než <code>[Country] = "Germany" || [Country] = "Austria" || [Country] = "Switzerland"</code> a výsledek je stejný. Hodnoty ale zůstávají napsané v roli, takže každou změnu musíte udělat v modelu a model znovu publikovat.</p>
+
+      <h3>Dynamická role: každý vidí své prodeje</h3>
+      <p>Nejjednodušší dynamický filtr nepotřebuje žádnou zvláštní tabulku. Stačí, když dimenze zaměstnanců obsahuje u každého obchodníka jeho přihlašovací jméno (UPN). Role pak filtruje tabulku <code>Employee</code> na řádek přihlášeného uživatele:</p>
+      <div class="code-block" data-title="Role Obchodník, filtr na tabulce Employee"><pre>
+Employee[UPN] = USERPRINCIPALNAME ()
+</pre></div>
+      <p>Z tabulky <code>Employee</code> zůstane jediný řádek a relace Employee → Sales přenese filtr do prodejů. Každý obchodník tak v téže sestavě vidí jen své obchody. Nového obchodníka stačí přidat do dimenze, role se nemění.</p>
+
+      <h3>USERNAME, nebo USERPRINCIPALNAME?</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Funkce</th><th>Power BI Desktop</th><th>Služba Power BI</th></tr></thead>
+        <tbody>
+          <tr><td><code>USERNAME ()</code></td><td><code>DOMÉNA\uživatel</code></td><td>UPN, tvarem jako e-mail</td></tr>
+          <tr><td><code>USERPRINCIPALNAME ()</code></td><td>UPN, tvarem jako e-mail</td><td>UPN, tvarem jako e-mail</td></tr>
+        </tbody>
+      </table></div>
+      <p><code>USERNAME ()</code> vrací v Desktopu a ve službě různý formát, takže by role fungovala v jednom prostředí a v druhém ne. Proto v dynamických filtrech používejte raději <code>USERPRINCIPALNAME ()</code>.</p>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Směr filtru.</strong> RLS se šíří jen ve směru šipek relace. Pokud má filtr projít relací opačným směrem, musí být relace obousměrná a v jejích vlastnostech zaškrtněte <em>Použít filtr zabezpečení v obou směrech</em>. Samotné obousměrné křížové filtrování na to nestačí. K obousměrným relacím viz <a href="kapitola_02_model.html">kapitola 2</a>.</div></div>
+    </div>
+
+    <!-- 9.4 -->
+    <div class="section" id="sec-mapovani" data-toc="Mapovací tabulka">
+      <div class="section-header"><div class="section-num">9.4</div><h2>Dynamické RLS přes mapovací tabulku <span class="badge-adv">Pokročilé</span></h2></div>
+      <p>Když smí uživatel vidět víc hodnot, určí to mapovací tabulka <code>Security</code>. Každý řádek říká, který uživatel smí vidět kterou hodnotu. Přístupy pak spravujete <strong>daty, ne rolemi</strong>: nového uživatele přidáte řádkem do tabulky, model ani role se nemění.</p>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Login</th><th>Category</th></tr></thead>
+        <tbody>
+          <tr><td>anna@firma.cz</td><td>Bikes</td></tr>
+          <tr><td>petr@firma.cz</td><td>Bikes</td></tr>
+          <tr><td>petr@firma.cz</td><td>Clothing</td></tr>
+        </tbody>
+      </table></div>
+      <p class="table-caption">Tabulka Security: Anna vidí jen kategorii Bikes, Petr Bikes i Clothing.</p>
+
+      <p>Filtr může mít několik podob. Liší se tím, kolik hodnot smí jeden uživatel vidět a jestli je mapovací tabulka spojená s modelem relací:</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">LOOKUPVALUE · jedna hodnota</button>
+          <button class="tab-btn" type="button">A · Filtr na mapovací tabulce</button>
+          <button class="tab-btn" type="button">B · Filtr přímo na dimenzi</button>
+          <button class="tab-btn" type="button">C · Nadřízený vidí svůj tým</button>
+        </div>
+        <div class="tab-panel">
+          <p>Nejjednodušší případ: každý uživatel smí vidět <strong>právě jednu</strong> kategorii. Mapovací tabulka pak nemusí být s modelem vůbec spojená, hodnotu si z ní filtr vyhledá sám:</p>
+          <div class="code-block" data-title="Filtr role na tabulce Product"><pre>
+'Product'[Category]
+    = LOOKUPVALUE (
+        Security[Category],
+        Security[Login], USERPRINCIPALNAME ()
+    )
+</pre></div>
+          <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Kdo je přihlášený</strong><code>USERPRINCIPALNAME ()</code> vrátí UPN uživatele, třeba <code>anna@firma.cz</code>.</div></div>
+          <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Co smí vidět</strong><code>LOOKUPVALUE</code> najde v tabulce Security řádek s tímto loginem a vrátí jeho kategorii: pro Annu <code>"Bikes"</code>.</div></div>
+          <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Filtr na dimenzi</strong>Z tabulky Product zůstanou jen řádky, kde se <code>Category</code> rovná nalezené hodnotě. Filtr se pak relací šíří do prodejů.</div></div>
+          <div class="table-wrap"><table class="compact">
+            <thead><tr><th>Situace</th><th>Co LOOKUPVALUE vrátí</th><th>Co uživatel uvidí</th></tr></thead>
+            <tbody>
+              <tr><td>uživatel má v tabulce jeden řádek (Anna)</td><td><code>"Bikes"</code></td><td>jen kategorii Bikes</td></tr>
+              <tr><td>uživatel v tabulce není</td><td>BLANK</td><td>nic, a tak to má být</td></tr>
+              <tr><td>uživatel má víc řádků se <em>stejnou</em> hodnotou</td><td>tu hodnotu</td><td>tu kategorii</td></tr>
+              <tr><td>uživatel má víc <em>různých</em> hodnot (Petr)</td><td>chybu</td><td>místo dat chybové hlášení ve vizuálech</td></tr>
+            </tbody>
+          </table></div>
+          <p>Proto se varianta s <code>LOOKUPVALUE</code> hodí jen tam, kde pravidlo „jeden uživatel = jedna hodnota“ platí i do budoucna (třeba obchodník a jeho jediný region). Jakmile může mít někdo hodnot víc, použijte variantu A nebo B.</p>
+          <div class="callout info"><div class="callout-icon">ℹ️</div><div><strong>Výkon.</strong> Filtr role se přidá ke každému dotazu, který uživatel pošle. <code>LOOKUPVALUE</code> nad malou mapovací tabulkou (desítky až stovky řádků) je rychlé a vliv na výkon zanedbatelný. Microsoft přesto doporučuje dát přednost relacím: pokud jde totéž zařídit relací (varianta A), engine s ní pracuje efektivněji. Mapovací tabulku proto držte malou a jen s potřebnými sloupci.</div></div>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+-- role filtruje tabulku Security
+Security[Login] = USERPRINCIPALNAME ()
+-- relace M:N, směr Security → Product
+</pre></div>
+          <p>Role filtruje tabulku Security na řádky přihlášeného uživatele. Tabulka je s dimenzí Product spojena relací M:N přes sloupec <code>Category</code> se směrem filtru Security → Product. Filtr se tak relací přenese na produkty z povolených kategorií a odtud dál na prodeje.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+'Product'[Category] IN
+    CALCULATETABLE (
+        VALUES ( Security[Category] ),
+        Security[Login] = USERPRINCIPALNAME ()
+    )
+</pre></div>
+          <p>Role filtruje přímo tabulku Product. <code>CALCULATETABLE</code> vrátí seznam kategorií, které má přihlášený uživatel v tabulce Security, a <code>IN</code> ponechá jen produkty z těchto kategorií. Tabulka Security pak nemusí být s modelem vůbec spojena relací.</p>
+        </div>
+        <div class="tab-panel">
+          <p>Zvláštní případ dynamického RLS: vedoucí má vidět data svá a celého svého týmu, včetně podřízených jeho podřízených. Mapovací tabulku tu nahradí organizační struktura v tabulce <code>Employee</code>. Ta má u každého zaměstnance jeho UPN a klíč nadřízeného a počítaný sloupec <code>Path</code> s cestou od nejvyššího vedoucího (funkce <code>PATH</code>, viz <a href="kapitola_06_hierarchie.html#sec-path">kapitola 6.6</a>):</p>
+          <div class="code-block" data-title="Počítaný sloupec v tabulce Employee"><pre>
+Path =
+PATH ( Employee[EmployeeKey], Employee[ParentEmployeeKey] )
+</pre></div>
+          <div class="table-wrap"><table class="compact">
+            <thead><tr><th class="n">EmployeeKey</th><th>Jméno</th><th>UPN</th><th class="n">ParentEmployeeKey</th><th>Path</th></tr></thead>
+            <tbody>
+              <tr><td class="n">1</td><td>Jana</td><td>jana@firma.cz</td><td class="n"></td><td>1</td></tr>
+              <tr><td class="n">2</td><td>Zdena</td><td>zdena@firma.cz</td><td class="n">1</td><td>1|2</td></tr>
+              <tr><td class="n">3</td><td>Julie</td><td>julie@firma.cz</td><td class="n">1</td><td>1|3</td></tr>
+              <tr><td class="n">4</td><td>Kryštof</td><td>krystof@firma.cz</td><td class="n">2</td><td>1|2|4</td></tr>
+              <tr><td class="n">5</td><td>Vojta</td><td>vojta@firma.cz</td><td class="n">2</td><td>1|2|5</td></tr>
+            </tbody>
+          </table></div>
+          <p>Role pak filtruje tabulku Employee:</p>
+          <div class="code-block" data-title="Filtr role na tabulce Employee"><pre>
+VAR CurrentEmployee =
+    LOOKUPVALUE (
+        Employee[EmployeeKey],
+        Employee[UPN], USERPRINCIPALNAME ()
+    )
+RETURN
+    PATHCONTAINS ( Employee[Path], CurrentEmployee )
+</pre></div>
+          <p><code>LOOKUPVALUE</code> najde klíč přihlášeného uživatele. <code>PATHCONTAINS</code> pak u každého řádku zjistí, jestli tento klíč leží na jeho cestě, tedy jestli je přihlášený uživatel tímto zaměstnancem nebo některým z jeho nadřízených. Zdena (klíč 2) tak uvidí řádky s cestou <code>1|2</code>, <code>1|2|4</code> a <code>1|2|5</code>: sebe, Kryštofa a Vojtu. Jana jako nejvyšší vedoucí uvidí všech pět, Kryštof jen sebe. Filtr se z tabulky Employee šíří relací dál do prodejů.</p>
+          <div class="callout warning"><div class="callout-icon">⚠️</div><div>UPN musí být v tabulce Employee jedinečné, jinak <code>LOOKUPVALUE</code> skončí chybou. Funkce <code>PATH</code> navíc nelze použít v počítaném sloupci ani ve filtru RLS nad tabulkou v režimu DirectQuery. Tabulka Employee proto musí být importovaná, případně si cestu připravte už ve zdroji.</div></div>
+        </div>
+      </div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Tabulku Security v modelu <strong>skryjte</strong>, uživatelé ji v sestavě nepotřebují. Hodnoty v ní musí přesně odpovídat tomu, co vrací <code>USERPRINCIPALNAME ()</code>. UPN se může lišit od e-mailové adresy, proto si ho ověřte (sekce 9.5).</div></div>
+
+      <h3>Kterou variantu zvolit</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Varianta</th><th>Hodnot na uživatele</th><th>Relace k mapovací tabulce</th><th>Kdy ji použít</th></tr></thead>
+        <tbody>
+          <tr><td><code>LOOKUPVALUE</code></td><td>jedna</td><td>není potřeba</td><td>pravidlo „jeden uživatel = jedna hodnota“ platí trvale</td></tr>
+          <tr><td>A · filtr na mapovací tabulce</td><td>libovolně</td><td>ano (M:N, směr k dimenzi)</td><td>výchozí volba, filtr nese relace</td></tr>
+          <tr><td>B · <code>IN</code> + <code>CALCULATETABLE</code></td><td>libovolně</td><td>není potřeba</td><td>když do modelu nechcete přidávat relaci</td></tr>
+          <tr><td>C · <code>PATHCONTAINS</code></td><td>celý tým pod vedoucím</td><td>tabulka zaměstnanců je sama dimenzí</td><td>organizační struktura</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+
+    <!-- 9.5 -->
+    <div class="section" id="sec-testovani" data-toc="Testování a nasazení">
+      <div class="section-header"><div class="section-num">9.5</div><h2>Testování a nasazení rolí</h2></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Zobrazit jako</strong>V Desktopu Modelování › Zobrazit jako. Vyberete roli a u dynamické role také <em>Jiný uživatel</em>, kam zadáte jeho UPN. Sestava se zobrazí tak, jak by ji viděl on.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Publikovat a přiřadit</strong>Po publikování otevřete u sémantického modelu Zabezpečení a do role přidejte uživatele. Lépe než jednotlivce přidávejte skupiny Entra ID, členství se pak spravuje na jednom místě.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Testovat jako roli</strong>Ověření ve službě. Dynamickou roli nakonec vyzkoušejte i se skutečným účtem uživatele.</div></div>
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Netestujte úpravou dat.</strong> Dočasně přepsat e-mail v tabulce uživatelů na vlastní je nebezpečná zkratka: na změnu se snadno zapomene a dostane se do produkce. Pro test konkrétního uživatele vždy použijte <em>Zobrazit jako</em> › <em>Jiný uživatel</em>.</div></div>
+
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Diagnostická míra</strong>Pomocná míra na kartě ukáže, s jakou hodnotou RLS porovnává. Hodí se, když dynamická role nevrací žádná data.</div></div>
+
+      <div class="code-block"><pre>
+Who Am I = USERPRINCIPALNAME ()
+</pre></div>
+      <div class="code-block"><pre>
+Who Am I (USERNAME) = USERNAME ()
+</pre></div>
+      <p>Obě míry dejte vedle sebe na kartu a podívejte se na ni v Desktopu i ve službě. V Desktopu se budou lišit přesně tak, jak ukazuje tabulka v sekci <a href="#sec-filtr">9.3</a>, ve službě vrátí obě totéž UPN.</p>
+      <p>Hodnotu z karty pak porovnejte s tím, co je v tabulce uživatelů. Když se liší třeba jen doménou za zavináčem, máte příčinu, proč role nevrací data.</p>
+
+      <h3>Na co si dát pozor</h3>
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Role se sčítají</h4>
+          <div class="sub">sjednocení, ne průnik</div>
+          <ul>
+            <li>Uživatel ve dvou rolích vidí sjednocení dat obou rolí.</li>
+            <li>Přidání do další role tedy přístup nikdy nezúží, jen rozšíří.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Bez role žádná data</h4>
+          <div class="sub">jakmile model role má</div>
+          <ul>
+            <li>Prohlížející, který není v žádné roli, neuvidí nic.</li>
+            <li>Po publikování proto nezapomeňte do rolí přiřadit všechny čtenáře.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Tabulka mimo dosah filtru zůstane celá.</strong> RLS omezí jen tabulky, do kterých filtr role relacemi doteče. Faktová tabulka, která s filtrovanou dimenzí nemá relaci, nebo je s ní spojená jen neaktivní relací či proti směru filtru, zůstane pro uživatele kompletní. Po přidání nové tabulky do modelu proto vždy ověřte, jestli ji role omezují.</div></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>RLS filtruje řádky, ne sloupce.</strong> Citlivý sloupec (například mzdu) RLS neschová, jen omezí řádky, ve kterých se objeví. Celé citlivé sloupce a tabulky skryjte přes OLS.</div></div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Dobrá praxe při správě rolí</div>
+        <div class="collapsible-body">
+          <ul>
+            <li><strong>Nejmenší nutná oprávnění.</strong> Každý uživatel má vidět jen to, co pro svou práci opravdu potřebuje. Oprávnění k úpravám (Člen, Přispěvatel) dávejte jen autorům, ne čtenářům.</li>
+            <li><strong>Pravidelně kontrolujte členství.</strong> Lidé mění pozice a odcházejí. Nejsnáze se členství spravuje přes skupiny Entra ID: do role přiřadíte skupinu a o její členy se stará správa uživatelů.</li>
+            <li><strong>Dokumentujte, co která role vidí.</strong> Stačí jednoduchá tabulka: role, filtr, komu je určena. Usnadní kontrolu i předání modelu kolegovi.</li>
+            <li><strong>Testujte mimo produkci.</strong> Nové nebo upravené role vyzkoušejte v testovacím pracovním prostoru, než je nasadíte uživatelům.</li>
+            <li><strong>Zabezpečení zdrojové databáze je samostatná vrstva.</strong> RLS chrání data v modelu, ne ve zdroji. Kdo má přístup přímo do databáze, toho role v modelu neomezí.</li>
+            <li><strong>Neznámý uživatel nemá vidět nic.</strong> Pište filtr tak, aby neočekávaná hodnota (překlep, nový účet) vrátila prázdno, ne všechna data. Například <code>IF ( podmínka, filtr, TRUE () )</code> pustí každého, kdo podmínku nesplní, ke všem řádkům.</li>
+            <li><strong>Role „vidí vše“ pro vedení.</strong> Roli bez filtru (bez výrazu DAX na kterékoli tabulce) přiřaďte těm, kdo mají vidět všechna data. Pozor: role se sčítají, takže kdo je v ní a zároveň v jiné, omezené roli, stejně vidí všechno.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Kontrolní seznam před nasazením</div>
+        <div class="collapsible-body">
+          <ul>
+            <li>Má každá role správný filtr a dotéká filtr do všech faktových tabulek?</li>
+            <li>Vyzkoušeli jste každou roli přes <em>Zobrazit jako</em>, dynamickou roli i s několika konkrétními uživateli?</li>
+            <li>Shodují se hodnoty v tabulce uživatelů s tím, co vrací <code>USERPRINCIPALNAME ()</code>?</li>
+            <li>Vidí role „vidí vše“ opravdu všechna data a jsou v ní jen ti, kdo mají?</li>
+            <li>Jsou ve službě přiřazeni do rolí všichni čtenáři (nejlépe přes skupiny)?</li>
+            <li>Mají čtenáři v pracovním prostoru jen roli Prohlížející, aby se na ně RLS vztahovalo?</li>
+            <li>Jsou citlivé sloupce schované přes OLS?</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Definice rolí patří do Desktopu. Role, které upravíte jen ve službě, se do souboru v Desktopu nepřenesou a při dalším publikování z Desktopu o ně přijdete.</div></div>
+    </div>
+
+    <!-- Ověření -->
+    <div class="section" id="sec-overeni" data-toc="Ověřte si">
+      <div class="section-header"><div class="section-num">✔</div><h2>Ověřte si</h2></div>
+
+      <div class="quiz">
+        <div class="quiz-q">1. Kolega je v pracovním prostoru v roli Člen a v modelu je přiřazen do role Střední Evropa. Která data v sestavě uvidí?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Všechna. RLS platí jen pro roli Prohlížející. Správce, Člen a Přispěvatel mohou obsah upravovat, a role v modelu se na ně proto nevztahují.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">2. Dynamická role s filtrem <code>[User] = USERNAME ()</code> funguje ve službě, ale v Desktopu při Zobrazit jako nevrací nic. Proč?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><code>USERNAME ()</code> vrací v Desktopu tvar <code>DOMÉNA\uživatel</code>, zatímco tabulka uživatelů obsahuje UPN. Řešením je <code>USERPRINCIPALNAME ()</code>, který vrací UPN v obou prostředích.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">3. Petr má v tabulce Security dvě kategorie. Proč pro něj nefunguje filtr <code>'Product'[Category] = LOOKUPVALUE ( Security[Category], Security[Login], USERPRINCIPALNAME () )</code>?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><code>LOOKUPVALUE</code> najde pro Petra dvě různé hodnoty a skončí chybou. Pro více hodnot je potřeba filtr na mapovací tabulce s relací M:N, nebo <code>IN</code> s <code>CALCULATETABLE ( VALUES ( Security[Category] ), … )</code>.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">4. Uživatel je v roli „Bikes“ i v roli „Clothing“. Uvidí obě kategorie, nebo žádnou?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Obě. Role se sčítají a uživatel vidí sjednocení dat ze všech svých rolí.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">5. Ve variantě „Nadřízený vidí svůj tým“ se přihlásí Julie (klíč 3, cesta <code>1|3</code>). Které řádky tabulky Employee uvidí?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Jen svůj řádek. Klíč 3 obsahuje pouze její vlastní cesta <code>1|3</code>, Julie žádné podřízené nemá.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">6. Potřebujete, aby část uživatelů vůbec neviděla sloupec s mzdami. Stačí RLS?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Nestačí. RLS filtruje jen řádky. Sloupec skryjete pomocí OLS, které nastavíte v Tabular Editoru nebo v TMDL.</div>
+      </div>
+<div class="quiz">
+        <div class="quiz-q">7. Do modelu přibyla tabulka Budget, která má relaci jen na Date, ne na Store. Co v ní uvidí uživatel role Střední Evropa s filtrem na tabulce Store?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Celý rozpočet všech obchodů. Filtr role se šíří jen relacemi a do tabulky Budget se ze Store nedostane. Je potřeba ji se Store propojit, nebo jí dát vlastní filtr v roli.</div>
+      </div>
+    </div>
+
+    <div class="collapsible">
+      <div class="collapsible-header">Kam dál – doporučené zdroje</div>
+      <div class="collapsible-body">
+        <ul>
+          <li><a href="https://learn.microsoft.com/fabric/security/service-admin-row-level-security" target="_blank" rel="noopener">Microsoft Learn: Row-level security (RLS) with Power BI</a> – nastavení rolí a přiřazení uživatelů ve službě</li>
+          <li><a href="https://learn.microsoft.com/power-bi/guidance/rls-guidance" target="_blank" rel="noopener">Microsoft Learn: Row-level security (RLS) guidance</a> – doporučení a časté chyby</li>
+          <li><a href="https://learn.microsoft.com/fabric/security/service-admin-object-level-security" target="_blank" rel="noopener">Microsoft Learn: Object-level security (OLS)</a> – skrytí tabulek a sloupců</li>
+          <li><a href="https://learn.microsoft.com/dax/userprincipalname-function-dax" target="_blank" rel="noopener">Microsoft Learn: USERPRINCIPALNAME</a>, <a href="https://dax.guide/userprincipalname/" target="_blank" rel="noopener">dax.guide: USERPRINCIPALNAME</a> a <a href="https://dax.guide/pathcontains/" target="_blank" rel="noopener">PATHCONTAINS</a></li>
+          <li><a href="https://learn.microsoft.com/analysis-services/tabular-models/roles-ssas-tabular" target="_blank" rel="noopener">Microsoft Learn: Roles in Analysis Services tabular models</a> – role na serveru Analysis Services</li>
+          <li><a href="https://www.sqlbi.com/articles/security-in-tabular-semantic-models/" target="_blank" rel="noopener">SQLBI: Security in Tabular Semantic Models</a> – podrobný výklad RLS a OLS</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout success"><div class="callout-icon">✅</div><div><strong>Procvičte si:</strong> <a href="cviceni_07_zabezpeceni.html">Cvičení 7: Zabezpečení dat</a> nad databází AdventureWorks DW 2019.</div></div>
+
+    <div class="summary">
+      <h3>Shrnutí</h3>
+      <ul>
+        <li>Zabezpečení má tři úrovně: přístup k modelu, RLS pro řádky a OLS pro tabulky a sloupce.</li>
+        <li>Role se definují v Desktopu (Spravovat role), uživatelé a skupiny se do nich přiřazují ve službě. RLS platí jen pro Prohlížející.</li>
+        <li>Filtr role dávejte na dimenzi, relacemi se rozšíří do všech faktových tabulek. Víc hodnot ve statické roli zapíšete přes <code>IN { … }</code>.</li>
+        <li>Statický filtr má hodnotu přímo v roli, dynamický porovnává s <code>USERPRINCIPALNAME ()</code>. Relací se RLS šíří jen ve směru šipek.</li>
+        <li>Víc hodnot na uživatele řeší mapovací tabulka (relace M:N nebo <code>IN</code> + <code>CALCULATETABLE</code>), ne <code>LOOKUPVALUE</code>. Nadřízenému s celým týmem stačí <code>PATHCONTAINS</code> nad cestou z organizační struktury.</li>
+        <li>Role testujte přes Zobrazit jako a Testovat jako roli. Role se sčítají a uživatel bez role nevidí nic.</li>
+        <li>Filtr role omezí jen tabulky, do kterých doteče aktivními relacemi. Tabulka mimo jeho dosah zůstane celá.</li>
+      </ul>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

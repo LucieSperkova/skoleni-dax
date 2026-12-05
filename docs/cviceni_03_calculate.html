@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Kontext a CALCULATE — Cvičení</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu cvičení, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">Cvičení 3 / 7 · ke kapitolám 4 a 5</div>
+      <h1>Kontext výpočtu a CALCULATE</h1>
+      <div class="hero-subtitle">Podíly z celku a z kategorie, míry s pevným filtrem, výpočet přes neaktivní relaci, změna směru filtru a přechod kontextu v počítaném sloupci.</div>
+      <div class="hero-meta"><span>⏱ cca 60–75 minut</span><span>🗄️ GOC644_cviceni.pbix z cvičení 2</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>V tomto cvičení</h3>
+      <ul>
+        <li>spočítáte podíl na celku s <code>ALL</code> a <code>ALLSELECTED</code> a podíl v rámci kategorie,</li>
+        <li>najdete chybu v míře, které expandovaná tabulka odstraní víc filtrů, než autor čekal,</li>
+        <li>napíšete míry s pevnou podmínkou a vyzkoušíte <code>KEEPFILTERS</code>,</li>
+        <li>zapnete neaktivní relaci funkcí <code>USERELATIONSHIP</code> a otočíte směr filtru funkcí <code>CROSSFILTER</code>,</li>
+        <li>uvidíte přechod kontextu v počítaném sloupci,</li>
+        <li>použijete <code>RELATEDTABLE</code> a <code>LOOKUPVALUE</code> a napíšete podmínky s OR a IN.</li>
+      </ul>
+    </div>
+
+    <div class="callout info"><div class="callout-icon">ℹ️</div><div>Pokračujte v souboru <code>GOC644_cviceni.pbix</code>. Všechny míry zakládejte v tabulce <code>_Measures</code> a stavějte je na mírách <code>Total Sales</code>, <code>Orders</code> a dalších z <a href="cviceni_02_dax_zaklady.html">cvičení 2</a>.</div></div>
+
+    <!-- 1 -->
+    <div class="section" id="sec-podil" data-toc="Podíl na celku">
+      <div class="section-header"><div class="section-num">1</div><h2>Podíl na celku: ALL a ALLSELECTED</h2></div>
+
+      <div class="task" id="ukol-3-1">
+        <div class="task-title"><span class="task-num">Úkol 3.1</span>Podíl kategorie na tržbách</div>
+        <p>Napište míru <code>% of All Products</code>: podíl tržeb v aktuálním kontextu na tržbách za všechny produkty. Dejte ji do matice s řádky <code>DimProduct[Category]</code>. Pak do sloupců přidejte <code>DimDate[CalendarYear]</code>. Kolik procent tvoří kola (Bikes) celkem a kolik v roce 2013?</p>
+        <div class="check-value"><strong>Kontrola:</strong> Bikes celkem 96,46 %, v roce 2013 93,93 %</div>
+        <button class="hint-toggle" type="button">Zobrazit nápovědu</button>
+        <div class="hint-content">Jmenovatel spočítejte v <code>CALCULATE</code>, které odstraní filtry z tabulky produktů. Filtr na rok tím zůstane, a proto se v každém sloupci matice sčítají procenta do 100 % (<a href="kapitola_05_calculate.html#sec-calc-all">kapitola 5.8</a>).</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míra"><pre>
+% of All Products =
+DIVIDE (
+    [Total Sales],
+    CALCULATE ( [Total Sales], ALL ( DimProduct ) )
+)
+</pre></div>
+          <p><code>ALL ( DimProduct )</code> zruší filtr na kategorii, protože sloupec <code>Category</code> leží v tabulce <code>DimProduct</code>. Filtr na rok v <code>DimDate</code> zůstane. Kdybyste napsali <code>ALL ( FactInternetSales )</code>, zrušily by se filtry všech dimenzí včetně roku, protože expandovaná faktová tabulka obsahuje sloupce všech dimenzí. Procenta by se pak sčítala do 100 % jen v pravém dolním rohu matice.</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-3-2">
+        <div class="task-title"><span class="task-num">Úkol 3.2</span>Podíl na viditelném celku</div>
+        <p>Přidejte na stránku průřez podle země (<code>DimGeography[EnglishCountryRegionName]</code>) a vyberte v něm United States. Proč se součet <code>% of All Products</code> v matici nerovná 100 %? Napište míru <code>% of Visible</code>, která vztáhne podíl k tomu, co uživatel vybral v průřezu.</p>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míra"><pre>
+% of Visible =
+DIVIDE (
+    [Total Sales],
+    CALCULATE ( [Total Sales], ALLSELECTED ( DimProduct ) )
+)
+</pre></div>
+          <p>Průřez filtruje zemi, ne produkt, a proto ho <code>ALL ( DimProduct )</code> nechá být. Řádek Celkem matice ale ukazuje součet všech kategorií pro vybranou zemi. <code>ALLSELECTED</code> odstraní jen filtry, které vznikly uvnitř vizuálu (řádky matice), a výběr v průřezech zachová (<a href="kapitola_05_calculate.html#sec-tabulkove">kapitola 5.1</a>). Rozdíl mezi oběma mírami uvidíte, když v průřezu vyberete kategorii: <code>% of Visible</code> dá té kategorii 100 %.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2 -->
+    <div class="section" id="sec-kategorie" data-toc="Podíl v kategorii">
+      <div class="section-header"><div class="section-num">2</div><h2>Podíl v rámci kategorie</h2></div>
+
+      <div class="task" id="ukol-3-3">
+        <div class="task-title"><span class="task-num">Úkol 3.3</span>Najděte chybu</div>
+        <p>Kolega chtěl spočítat podíl podkategorie na tržbách její kategorie a napsal:</p>
+        <div class="code-block" data-title="míra s chybou"><pre>
+% of Category Wrong =
+DIVIDE (
+    [Total Sales],
+    CALCULATE ( [Total Sales], ALL ( DimProductSubcategory ) )
+)
+</pre></div>
+        <p>Vytvořte matici s řádky <code>DimProductCategory[EnglishProductCategoryName]</code> a pod nimi <code>DimProductSubcategory[EnglishProductSubcategoryName]</code> (ze samostatných tabulek, ne z hierarchie Produkt). Kolik vychází Road Bikes? Proč to není podíl v kategorii? Míru opravte.</p>
+        <div class="check-value"><strong>Kontrola:</strong> správně Road Bikes 51,28 % z kategorie Bikes (chybná míra ukazuje 49,46 %)</div>
+        <button class="hint-toggle" type="button">Zobrazit nápovědu</button>
+        <div class="hint-content">49,46 % je podíl Road Bikes na tržbách <em>všech</em> produktů. Tabulka použitá v <code>ALL</code> se expanduje o tabulky na straně 1 relace. Co všechno obsahuje expandovaná tabulka <code>DimProductSubcategory</code> (<a href="kapitola_05_calculate.html#sec-expandovana">kapitola 5.16</a>)?</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <p>Expandovaná tabulka <code>DimProductSubcategory</code> obsahuje i sloupce <code>DimProductCategory</code>. <code>ALL ( DimProductSubcategory )</code> proto zruší filtr na podkategorii i na kategorii a jmenovatel jsou tržby celé firmy. Stačí zrušit filtr jen na sloupci podkategorie:</p>
+          <div class="code-block" data-title="míra"><pre>
+% of Category =
+DIVIDE (
+    [Total Sales],
+    CALCULATE (
+        [Total Sales],
+        ALL ( DimProductSubcategory[EnglishProductSubcategoryName] )
+    )
+)
+</pre></div>
+          <p>V kategorii Bikes pak vyjde Road Bikes 51,28 %, Mountain Bikes 35,15 % a Touring Bikes 13,58 %, dohromady 100 %. Druhá cesta je převzít kategorii zpátky: <code>CALCULATE ( [Total Sales], ALL ( DimProductSubcategory ), VALUES ( DimProductCategory[EnglishProductCategoryName] ) )</code>.</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-3-4">
+        <div class="task-title"><span class="task-num">Úkol 3.4</span>Totéž nad hierarchií Produkt</div>
+        <p>V matici nahraďte řádky hierarchií <strong>Produkt</strong> z cvičení 1 (sloupce <code>Category</code> a <code>Subcategory</code> v <code>DimProduct</code>). Co teď ukazuje opravená míra <code>% of Category</code>? Napište míru, která funguje s hierarchií.</p>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <p>Opravená míra ukazuje všude 100 %. Filtr teď leží na sloupci <code>DimProduct[Subcategory]</code>, a ten <code>ALL</code> nad sloupcem v jiné tabulce neodstraní. Míra musí rušit filtry tam, kde opravdu jsou: všechny filtry tabulky <code>DimProduct</code> kromě kategorie.</p>
+          <div class="code-block" data-title="míra"><pre>
+% of Category (Produkt) =
+DIVIDE (
+    [Total Sales],
+    CALCULATE (
+        [Total Sales],
+        ALLEXCEPT ( DimProduct, DimProduct[Category] )
+    )
+)
+</pre></div>
+          <p>Ponaučení: míra s <code>ALL</code> je vázaná na sloupce, které uživatel dá do vizuálu. Proto je dobré mít pro každou dimenzi jednu „oficiální“ cestu, třeba jen hierarchii Produkt, a míry psát pro ni.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3 -->
+    <div class="section" id="sec-podminka" data-toc="Pevná podmínka">
+      <div class="section-header"><div class="section-num">3</div><h2>Míry s pevnou podmínkou</h2></div>
+
+      <div class="task" id="ukol-3-5">
+        <div class="task-title"><span class="task-num">Úkol 3.5</span>Tržby v USA a podíl USA</div>
+        <p>Napište míru <code>Sales USA</code> s tržbami jen ze Spojených států (<code>DimGeography[CountryRegionCode] = "US"</code>) a míru <code>% USA</code>, která ukáže podíl USA na tržbách v aktuálním kontextu. Proměnné použijte tak, aby se tržby nepočítaly dvakrát.</p>
+        <div class="check-value"><strong>Kontrola:</strong> Sales USA 9 389 789,51; % USA celkem 31,98 %</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míry"><pre>
+Sales USA =
+CALCULATE (
+    [Total Sales],
+    DimGeography[CountryRegionCode] = "US"
+)
+
+% USA =
+VAR AllSales = [Total Sales]
+VAR UsSales = [Sales USA]
+RETURN
+    DIVIDE ( UsSales, AllSales )
+</pre></div>
+          <p>V matici podle kategorií ukáže <code>% USA</code>, jakou část tržeb dané kategorie tvoří Spojené státy.</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-3-6">
+        <div class="task-title"><span class="task-num">Úkol 3.6</span>Kdy podmínka přepíše filtr</div>
+        <p>Dejte <code>Sales USA</code> do dvou tabulek: jednou podle <code>DimGeography[CountryRegionCode]</code>, podruhé podle <code>DimGeography[EnglishCountryRegionName]</code>. Proč je v první tabulce u každé země 9 389 789,51, kdežto ve druhé je hodnota jen u United States? Napište variantu <code>Sales USA Keep</code>, která se i v první tabulce chová jako ve druhé.</p>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <p>Podmínka v <code>CALCULATE</code> je zkrácený zápis <code>FILTER ( ALL ( DimGeography[CountryRegionCode] ), … )</code>. Odstraní filtr jen na sloupci <code>CountryRegionCode</code> a nahradí ho hodnotou „US“ (<a href="kapitola_05_calculate.html#sec-podminka">kapitola 5.7</a>).</p>
+          <ul>
+            <li>V první tabulce filtruje řádek právě kód země, a ten se přepíše. Každý řádek proto ukáže tržby USA.</li>
+            <li>Ve druhé tabulce filtruje řádek název země, tedy jiný sloupec. Ten zůstane a s podmínkou „US“ se spojí přes AND: u Austrálie platí současně Australia a US, a výsledek je prázdný.</li>
+          </ul>
+          <p><code>KEEPFILTERS</code> zabrání přepsání a nový filtr s původním zkombinuje (<a href="kapitola_05_calculate.html#sec-vnoreny">kapitola 5.11</a>):</p>
+          <div class="code-block" data-title="míra"><pre>
+Sales USA Keep =
+CALCULATE (
+    [Total Sales],
+    KEEPFILTERS ( DimGeography[CountryRegionCode] = "US" )
+)
+</pre></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4 -->
+    <div class="section" id="sec-userelationship" data-toc="USERELATIONSHIP">
+      <div class="section-header"><div class="section-num">4</div><h2>Neaktivní relace: USERELATIONSHIP</h2></div>
+
+      <div class="task" id="ukol-3-7">
+        <div class="task-title"><span class="task-num">Úkol 3.7</span>Tržby podle data odeslání</div>
+        <p>V cvičení 1 jste nechali neaktivní relace přes <code>ShipDateKey</code> a <code>DueDateKey</code>. Napište míry <code>Sales by Ship Date</code> a <code>Sales by Due Date</code> a dejte je do tabulky podle <code>CalendarYear</code> vedle <code>Total Sales</code>. Proč se v roce 2014 tolik liší?</p>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míry"><pre>
+Sales by Ship Date =
+CALCULATE (
+    [Total Sales],
+    USERELATIONSHIP ( FactInternetSales[ShipDateKey], DimDate[DateKey] )
+)
+
+Sales by Due Date =
+CALCULATE (
+    [Total Sales],
+    USERELATIONSHIP ( FactInternetSales[DueDateKey], DimDate[DateKey] )
+)
+</pre></div>
+          <div class="table-wrap"><table class="compact">
+            <thead><tr><th>Rok</th><th class="n">Total Sales</th><th class="n">by Ship Date</th><th class="n">by Due Date</th></tr></thead>
+            <tbody>
+              <tr><td>2010</td><td class="n">43 421,04</td><td class="n"></td><td class="n"></td></tr>
+              <tr><td>2011</td><td class="n">7 075 525,93</td><td class="n">6 978 820,71</td><td class="n">6 852 489,38</td></tr>
+              <tr><td>2012</td><td class="n">5 842 485,20</td><td class="n">5 801 073,27</td><td class="n">5 836 345,82</td></tr>
+              <tr><td>2013</td><td class="n">16 351 550,34</td><td class="n">16 281 620,14</td><td class="n">16 044 747,30</td></tr>
+              <tr><td>2014</td><td class="n">45 694,72</td><td class="n">297 163,11</td><td class="n">625 094,72</td></tr>
+              <tr class="total"><td>Celkem</td><td class="n">29 358 677,22</td><td class="n">29 358 677,22</td><td class="n">29 358 677,22</td></tr>
+            </tbody>
+          </table></div>
+          <p>Objednávky z konce prosince 2013 se odesílaly a byly splatné až v lednu 2014, a proto podle data odeslání a splatnosti spadnou do roku 2014. Celkem jsou všechny tři míry stejné, liší se jen rozdělení do období (<a href="kapitola_05_calculate.html#sec-operatory">kapitola 5.12</a>).</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5 -->
+    <div class="section" id="sec-crossfilter" data-toc="CROSSFILTER">
+      <div class="section-header"><div class="section-num">5</div><h2>Směr filtru: CROSSFILTER</h2></div>
+
+      <div class="task" id="ukol-3-8">
+        <div class="task-title"><span class="task-num">Úkol 3.8</span>Počet zákazníků podle kategorie</div>
+        <p>Napište míru <code>Customer Count</code> jako <code>COUNTROWS ( DimCustomer )</code> a dejte ji do tabulky podle <code>DimProduct[Category]</code>. Proč je u všech kategorií 18 484? Opravte míru tak, aby počítala jen zákazníky, kteří v kategorii nakoupili, a relaci v modelu přitom nechte jednosměrnou.</p>
+        <div class="check-value"><strong>Kontrola:</strong> Accessories 15 114, Bikes 9 132, Clothing 6 852</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <p>Filtr z produktu doteče do prodejů, ale z prodejů do zákazníků proti směru relace neprojde. <code>CROSSFILTER</code> otočí směr jen pro tuto míru (<a href="kapitola_05_calculate.html#sec-relace">kapitola 5.14</a>):</p>
+          <div class="code-block" data-title="míra"><pre>
+Customer Count =
+CALCULATE (
+    COUNTROWS ( DimCustomer ),
+    CROSSFILTER (
+        FactInternetSales[CustomerKey],
+        DimCustomer[CustomerKey],
+        BOTH
+    )
+)
+</pre></div>
+          <p>Stejný výsledek dá míra <code>Customers</code> z cvičení 2, která počítá různé zákazníky přímo ve faktech. Pokud jste dělali bonus z cvičení 1, nastavte relaci k důvodům nákupu zpět na jednosměrnou a tržby podle důvodu spočítejte přes <code>CROSSFILTER ( FactInternetSales[LineKey], FactInternetSalesReason[LineKey], BOTH )</code>.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6 -->
+    <div class="section" id="sec-prechod" data-toc="Přechod kontextu">
+      <div class="section-header"><div class="section-num">6</div><h2>Přechod kontextu <span class="badge-adv">Pokročilé</span></h2></div>
+
+      <div class="task" id="ukol-3-9">
+        <div class="task-title"><span class="task-num">Úkol 3.9</span>Tržby zákazníka v počítaném sloupci</div>
+        <p>V tabulce <code>DimCustomer</code> vytvořte dva počítané sloupce: <code>Sales Sum</code> jako <code>SUM ( FactInternetSales[SalesAmount] )</code> a <code>Sales Measure</code> jako <code>[Total Sales]</code>. Co obsahují pro zákazníka Jon Yang (CustomerKey 11000)? Proč se liší?</p>
+        <div class="check-value"><strong>Kontrola:</strong> Jon Yang nakoupil za 8 248,99</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <p><code>Sales Sum</code> má ve všech řádcích 29 358 677,22. Počítaný sloupec má jen kontext řádku a ten nefiltruje: <code>SUM</code> sečte celou faktovou tabulku. <code>Sales Measure</code> má u Jona Yanga 8 248,99. Míra je skrytě obalená funkcí <code>CALCULATE</code>, a ta převede aktuální řádek zákazníka na filtr, který po relaci doteče do prodejů (přechod kontextu, <a href="kapitola_05_calculate.html#sec-prechod">kapitola 5.13</a>). Totéž udělá <code>CALCULATE ( SUM ( FactInternetSales[SalesAmount] ) )</code>.</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-3-10">
+        <div class="task-title"><span class="task-num">Úkol 3.10</span>Segment zákazníka</div>
+        <p>Ze sloupce <code>Sales Measure</code> udělejte sloupec <code>Segment</code>: od 5 000 „VIP“, od 1 000 „Stálý“, jinak „Příležitostný“. Kolik zákazníků je v jednotlivých segmentech? Proč tady dává počítaný sloupec smysl, i když jinak dáváme přednost mírám?</p>
+        <div class="check-value"><strong>Kontrola:</strong> VIP 1 732, Stálý 5 964, Příležitostný 10 788</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="počítaný sloupec v DimCustomer"><pre>
+Segment =
+SWITCH (
+    TRUE (),
+    DimCustomer[Sales Measure] &gt;= 5000, "VIP",
+    DimCustomer[Sales Measure] &gt;= 1000, "Stálý",
+    "Příležitostný"
+)
+</pre></div>
+          <p>Segment je vlastnost zákazníka, podle které chcete filtrovat a seskupovat: dát ho do průřezu nebo do řádků matice. To míra neumí. Sloupec se ale spočítá jen při aktualizaci dat a na filtry ve vizuálu nereaguje: zákazník je VIP podle tržeb za celou historii, ne za vybraný rok. Pomocný sloupec <code>Sales Sum</code> můžete smazat.</p>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- 7 -->
+    <div class="section" id="sec-relacni" data-toc="Relační funkce">
+      <div class="section-header"><div class="section-num">7</div><h2>Relační funkce: RELATEDTABLE a LOOKUPVALUE</h2></div>
+
+      <div class="task" id="ukol-3-11">
+        <div class="task-title"><span class="task-num">Úkol 3.11</span>Počet produktů v podkategorii a kategorii</div>
+        <p>V tabulce <code>DimProductSubcategory</code> vytvořte sloupec <code>NumOfProducts</code> s počtem produktů v podkategorii a stejný sloupec v <code>DimProductCategory</code>. Kolik produktů mají Road Bikes a kolik celá kategorie Bikes?</p>
+        <div class="check-value"><strong>Kontrola:</strong> Road Bikes 65 produktů; Bikes 125, Components 189, Clothing 48, Accessories 35</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="počítané sloupce v DimProductSubcategory a DimProductCategory"><pre>
+NumOfProducts =
+COUNTROWS ( RELATEDTABLE ( DimProduct ) )
+</pre></div>
+          <p>Stejný zápis funguje v obou tabulkách. <code>RELATEDTABLE</code> jde ze strany 1 na stranu N a z kategorie dojde přes podkategorii až k produktům (<a href="kapitola_05_calculate.html#sec-relacni">kapitola 5.5</a>). Na rozdíl od <code>RELATED</code> vrací tabulku, kterou musíte agregovat.</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-3-12">
+        <div class="task-title"><span class="task-num">Úkol 3.12</span>Počet červených produktů v kategorii</div>
+        <p>V <code>DimProductCategory</code> přidejte sloupec <code>NumOfRedProducts</code> s počtem červených produktů v kategorii.</p>
+        <div class="check-value"><strong>Kontrola:</strong> Bikes 27, Components 33, Accessories 3, Clothing 0</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="počítaný sloupec v DimProductCategory"><pre>
+NumOfRedProducts =
+COUNTROWS (
+    FILTER (
+        RELATEDTABLE ( DimProduct ),
+        DimProduct[Color] = "Red"
+    )
+)
+</pre></div>
+          <p><code>FILTER</code> projde související produkty a ponechá červené. U kategorie bez červených produktů vrátí <code>COUNTROWS</code> prázdnou hodnotu, ne nulu. Nulu dostanete přičtením <code>+ 0</code>.</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-3-13">
+        <div class="task-title"><span class="task-num">Úkol 3.13</span>Plán bez relace: LOOKUPVALUE</div>
+        <p>Přes <em>Domů › Zadat data</em> vytvořte tabulku <code>Targets</code> s plánem tržeb po zemích a s modelem ji <strong>nepropojujte</strong>: United States 9 000 000, Australia 9 500 000, United Kingdom 3 000 000, Germany 3 000 000, France 2 500 000, Canada 2 000 000. Napište míry <code>Target</code> a <code>% Target</code> pro tabulku podle <code>DimGeography[EnglishCountryRegionName]</code>, které budou fungovat i v řádku Celkem.</p>
+        <div class="check-value"><strong>Kontrola:</strong> United States 104,33 %, Australia 95,38 %; Celkem plán 29 000 000 a plnění 101,24 %</div>
+        <button class="hint-toggle" type="button">Zobrazit nápovědu</button>
+        <div class="hint-content"><code>LOOKUPVALUE</code> najde hodnotu podle klíče i bez relace (<a href="kapitola_05_calculate.html#sec-lookupvalue">kapitola 5.5</a>), ale potřebuje jednu konkrétní zemi. V řádku Celkem jsou zemí šest. Projděte je iterátorem a plány sečtěte.</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míry"><pre>
+Target =
+SUMX (
+    VALUES ( DimGeography[EnglishCountryRegionName] ),
+    LOOKUPVALUE (
+        Targets[Target],
+        Targets[Country], DimGeography[EnglishCountryRegionName]
+    )
+)
+
+% Target =
+DIVIDE ( [Total Sales], [Target] )
+</pre></div>
+          <p><code>SUMX</code> projde země viditelné v kontextu a pro každou dohledá plán. V řádku země je to jedna země, v řádku Celkem všech šest. Kdybyste napsali <code>LOOKUPVALUE ( …, SELECTEDVALUE ( DimGeography[EnglishCountryRegionName] ) )</code>, řádek Celkem by zůstal prázdný. Pokud plán existuje pro každou zemi, je čistší tabulku <code>Targets</code> s dimenzí propojit relací.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 8 -->
+    <div class="section" id="sec-vice-podminek" data-toc="Více podmínek">
+      <div class="section-header"><div class="section-num">8</div><h2>Více podmínek v CALCULATE</h2></div>
+
+      <div class="task" id="ukol-3-14">
+        <div class="task-title"><span class="task-num">Úkol 3.14</span>Červené nebo modré</div>
+        <p>Napište míru <code>Sales Red or Blue</code> s tržbami za červené a modré produkty.</p>
+        <div class="check-value"><strong>Kontrola:</strong> 10 003 426,80</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míra"><pre>
+Sales Red or Blue =
+CALCULATE (
+    [Total Sales],
+    DimProduct[Color] IN { "Red", "Blue" }
+)
+</pre></div>
+          <p>Totéž zapíšete jako <code>DimProduct[Color] = "Red" || DimProduct[Color] = "Blue"</code>. Dvě podmínky oddělené čárkou by se spojily přes AND a produkt nemůže být červený a modrý zároveň, výsledek by byl prázdný (<a href="kapitola_05_calculate.html#sec-vice-sloupcu">kapitola 5.9</a>).</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-3-15">
+        <div class="task-title"><span class="task-num">Úkol 3.15</span>Podmínka přes dva sloupce</div>
+        <p>Napište míru <code>Sales Red or Clothing</code> s tržbami za produkty, které jsou červené <strong>nebo</strong> patří do kategorie Clothing.</p>
+        <div class="check-value"><strong>Kontrola:</strong> 8 064 103,13</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míra"><pre>
+Sales Red or Clothing =
+CALCULATE (
+    [Total Sales],
+    FILTER (
+        ALL ( DimProduct[Color], DimProduct[Category] ),
+        DimProduct[Color] = "Red" || DimProduct[Category] = "Clothing"
+    )
+)
+</pre></div>
+          <p>Zkrácený zápis podmínky pracuje vždy s jedním sloupcem. Podmínku s OR přes dva sloupce musí vyhodnotit <code>FILTER</code> nad kombinacemi obou sloupců. <code>ALL</code> s výčtem sloupců vrátí jen existující kombinace barvy a kategorie, ne celou tabulku produktů (<a href="kapitola_05_calculate.html#sec-vice-sloupcu">kapitola 5.9</a>). Tržby jsou součtem červených (7 724 330,52) a oblečení (339 772,61), protože červené oblečení AdventureWorks neprodává.</p>
+        </div>
+      </div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Uložte soubor</strong>Soubor › Uložit.</div></div>
+    </div>
+
+    <!-- Kontrolní seznam -->
+    <div class="section" id="sec-hotovo" data-toc="Kontrolní seznam">
+      <div class="section-header"><div class="section-num">✔</div><h2>Kontrolní seznam</h2></div>
+      <div class="summary">
+        <h3>Cvičení je hotové, když</h3>
+        <ul>
+          <li>tabulka <code>_Measures</code> obsahuje míry podílů (<code>% of All Products</code>, <code>% of Visible</code>, <code>% of Category</code>) a umíte vysvětlit, proč <code>ALL ( DimProductSubcategory )</code> nestačí,</li>
+          <li>máte míry <code>Sales USA</code>, <code>% USA</code> a <code>Sales USA Keep</code>,</li>
+          <li>tržby podle data odeslání a splatnosti se celkem rovnají <code>Total Sales</code>,</li>
+          <li><code>Customer Count</code> dává po kategoriích různá čísla a relace v modelu zůstala jednosměrná,</li>
+          <li><code>DimCustomer</code> má sloupce <code>Sales Measure</code> a <code>Segment</code> se třemi hodnotami,</li>
+          <li>kategorie a podkategorie mají sloupce s počty produktů a plán z nepropojené tabulky <code>Targets</code> funguje i v řádku Celkem,</li>
+          <li>máte míry s podmínkami <code>IN</code> a s OR přes dva sloupce.</li>
+        </ul>
+      </div>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

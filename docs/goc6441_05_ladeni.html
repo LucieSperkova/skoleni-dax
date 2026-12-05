@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Ladění pomalých měr — GOC6441</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu kapitol, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">GOC6441 · Téma 5 / 7</div>
+      <h1>Ladění pomalých měr</h1>
+      <div class="hero-subtitle">Jak zjistit, proč je míra pomalá, a jak ji zrychlit: Analyzátor výkonu a Server Timings, úzké hrdlo ve Storage Engine a ve Formula Engine, optimalizační vzory a proměnné jako mezipaměť.</div>
+      <div class="hero-meta"><span>⏱ cca 75–90 minut</span><span>🔧 Analyzátor výkonu, DAX Studio</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>Po této kapitole budete umět</h3>
+      <ul>
+        <li>změřit Analyzátorem výkonu, který vizuál a ve které fázi ztrácí čas,</li>
+        <li>v Server Timings poznat, jestli je úzké hrdlo ve Storage Engine, nebo ve Formula Engine,</li>
+        <li>řešit úzké hrdlo Storage Engine: filtry nad celou tabulkou, chybějící agregace, kardinalita,</li>
+        <li>řešit úzké hrdlo Formula Engine: zbytečné iterace, <code>IF</code> v iterátoru, přechod kontextu nad velkou tabulkou,</li>
+        <li>používat optimalizační vzory pro model i zápis kódu: filtrovat co nejdříve, <code>DIVIDE</code>, <code>COUNTROWS</code>, filtr nad sloupcem,</li>
+        <li>používat <code>VAR</code> jako mezipaměť a pro čitelnější kód.</li>
+      </ul>
+    </div>
+
+    <!-- 5.1 -->
+    <div class="section" id="sec-postup" data-toc="Kde a jak měřit">
+      <div class="section-header"><div class="section-num">5.1</div><h2>Identifikace příčiny: kde a jak měřit</h2></div>
+      <p class="lead">Pomalá stránka sestavy má téměř vždy jednu nebo dvě konkrétní příčiny. Ladění proto nezačíná přepisováním kódu, ale měřením: <strong>který vizuál</strong>, <strong>ve které fázi</strong> a <strong>ve které části enginu</strong> ztrácí čas.</p>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div><strong>Nejdřív měřit, pak optimalizovat.</strong> Než začnete přepisovat míry nebo předělávat model, zjistěte, kde se čas opravdu ztrácí. Bez měření snadno strávíte hodinu zrychlováním míry, která trvá 10 ms, zatímco skutečnou brzdou je úplně jiný vizuál. Po každé úpravě změřte znovu a porovnejte se stavem před ní.</div></div>
+
+      <h3>Nástroje</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Nástroj</th><th>Co ukáže</th><th>Kdy ho použít</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Analyzátor výkonu</strong> (Power BI Desktop)</td><td>Čas každého vizuálu rozložený na dotaz DAX, vykreslení a čekání.</td><td>Vždy jako první – najde pomalý vizuál.</td></tr>
+          <tr><td><strong>DAX Studio – Server Timings</strong></td><td>Čas dotazu rozdělený na Formula Engine a Storage Engine, text dotazů do SE (xmSQL).</td><td>Když víte, který dotaz je pomalý, a hledáte proč.</td></tr>
+          <tr><td><strong>DAX Studio – Query Plan</strong></td><td>Logický a fyzický plán dotazu: co přesně engine dělá a kolik řádků zpracovává.</td><td>U složitých měr, kde Server Timings nestačí.</td></tr>
+        </tbody>
+      </table></div>
+
+      <p>Postup je tedy trychtýř: Analyzátor výkonu najde pomalý vizuál, jeho dotaz zkopírujete do DAX Studia a tam v Server Timings zjistíte, ve které části enginu se čas ztrácí. Podle toho pak volíte řešení (sekce <a href="#sec-se">5.5</a> a <a href="#sec-fe">5.6</a>).</p>
+    </div>
+
+    <!-- 5.2 -->
+    <div class="section" id="sec-analyzator" data-toc="Analyzátor výkonu">
+      <div class="section-header"><div class="section-num">5.2</div><h2>Analyzátor výkonu</h2></div>
+      <p>Analyzátor výkonu (<em>Performance Analyzer</em>) je přímo v Power BI Desktopu. Je jednodušší než DAX Studio nebo SQL Profiler a na první orientaci obvykle stačí. Pro každý vizuál ukáže celkovou dobu načtení v milisekundách a rozloží ji do kategorií:</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Kategorie</th><th>Co do ní spadá</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Dotaz DAX</strong></td><td>Odeslání dotazu do modelu a vrácení výsledku.</td></tr>
+          <tr><td><strong>Direct Query</strong></td><td>Dotaz do zdrojové databáze. Objeví se jen u tabulek v režimu DirectQuery.</td></tr>
+          <tr><td><strong>Zobrazení vizuálu</strong></td><td>Vykreslení vizuálu včetně načtení obrázků z webu a geokódování u map.</td></tr>
+          <tr><td><strong>Další</strong></td><td>Příprava dotazů, čekání na dokončení jiných vizuálů a úlohy na pozadí.</td></tr>
+        </tbody>
+      </table></div>
+
+      <p>Příklad z Analyzátoru výkonu: vizuál „Profit od zákazníků dle počtu jejich objednávek“ se načítal 220 ms. Samotný dotaz DAX přitom trval jen 11 ms.</p>
+
+      <figure class="figure narrow">
+        <img src="img/s166.png" alt="Panel Analyzátor výkonu se seznamem vizuálů a dobou trvání; rozbalený vizuál Profit od zákazníků ukazuje Dotaz DAX 11, Zobrazení vizuálu 50 a Další 159 ms" loading="lazy" width="632" height="698">
+        <figcaption>Rozbalený vizuál ukazuje rozpad času do kategorií a odkaz <em>Kopírovat dotaz</em>.</figcaption>
+      </figure>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Kategorie</th><th class="n">Doba trvání (ms)</th></tr></thead>
+        <tbody>
+          <tr><td>Dotaz DAX</td><td class="n">11</td></tr>
+          <tr><td>Zobrazení vizuálu</td><td class="n">50</td></tr>
+          <tr><td>Další</td><td class="n">159</td></tr>
+          <tr class="total"><td>Celkem</td><td class="n">220</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Jak výsledky číst</h3>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Krátké časy nejsou problém</strong>Pokud mají dotaz i vykreslení nízké hodnoty, příčina pomalé stránky je jinde.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Dlouhý Dotaz DAX</strong>Nejspíš je špatně napsaná některá míra, nebo je problém v datovém modelu: v relacích, sloupcích, metadatech nebo v zapnutém automatickém datu a čase. Pokud se Dotaz DAX blíží sekundě a víc, zkopírujte ho do DAX Studia a rozeberte v Server Timings (<a href="#sec-server-timings">5.4</a>).</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Dlouhé Další</strong>Vizuál většinou čeká na ostatní. Pomůže jen zrychlit dotazy DAX u ostatních vizuálů, nebo jich mít na stránce méně (viz GOC644, kapitola 8.3).</div></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>V příkladu výše by přepisování míry nepomohlo. Dotaz DAX trvá 11 ms, většinu času tvoří Další, tedy čekání na ostatní vizuály na stránce.</div></div>
+    </div>
+
+    <!-- 5.3 -->
+    <div class="section" id="sec-analyzator-prace" data-toc="Práce s výsledky">
+      <div class="section-header"><div class="section-num">5.3</div><h2>Analyzátor výkonu: práce s výsledky</h2></div>
+      <p>Postup měření je pořád stejný:</p>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Spustit záznam</strong>Panel otevřete na kartě Optimalizace (případně Zobrazení) → Analyzátor výkonu a klikněte na <em>Spustit záznam</em>. V Power BI Service je k dispozici v režimu úprav sestavy.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Obnovit vizuály</strong>Buď celou stránku, nebo jen jeden vizuál ikonou <em>Analyzovat tento vizuál</em>. Případně proveďte interakci, kterou chcete změřit (výběr v průřezu), a záznam zastavte.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Kopírovat dotaz</strong>U každého vizuálu lze zkopírovat dotaz DAX, který vizuál posílá do modelu, nebo ho rovnou spustit v zobrazení dotazů DAX.</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Exportovat do JSON</strong>Záznam se uloží do souboru, který v DAX Studiu načtete tlačítkem <em>Load Perf Data</em> a dál ho tam rozeberete.</div></div>
+
+      <figure class="figure narrow">
+        <img src="img/s167.png" alt="Pás karet DAX Studia se skupinami Power BI (Load Perf Data) a Traces (All Queries, Query Plan, Server Timings)" loading="lazy" width="652" height="366">
+        <figcaption><em>Load Perf Data</em> načte export z Analyzátoru výkonu; <em>All Queries</em> zachytí dotazy, které Desktop posílá.</figcaption>
+      </figure>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Analyzátor výkonu nevyčistí mezipaměť.</strong> Při druhém měření se výsledky můžou vzít z cache a čas vyjde nereálně krátký. Před měřením proto mezipaměť vyčistěte v DAX Studiu tlačítkem <em>Clear Cache</em>. Projeví se to i v Power BI Desktopu, protože obě aplikace pracují se stejnou instancí modelu.</div></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>S DAX Studiem a zobrazením dotazů DAX pracuje <a href="goc6441_03_dotazy.html">kapitola 3</a>. Zkopírovaný dotaz vizuálu je obyčejný dotaz <code>EVALUATE</code>, takže ho můžete upravovat a měřit samostatně.</div></div>
+    </div>
+
+    <!-- 5.4 -->
+    <div class="section" id="sec-server-timings" data-toc="Server Timings: FE a SE">
+      <div class="section-header"><div class="section-num">5.4</div><h2>Server Timings: Formula, nebo Storage Engine?</h2></div>
+      <p>Připomenutí z <a href="goc6441_04_vertipaq.html">kapitoly 4</a>: dotaz DAX zpracovávají dvě části enginu. <strong>Formula Engine (FE)</strong> umí všechno, ale běží v jednom vlákně. <strong>Storage Engine (SE)</strong>, u importu VertiPaq, umí jen jednoduché operace (čtení, filtrování, seskupení, jednoduché agregace), zato paralelně a velmi rychle. Cílem ladění je nechat co nejvíc práce na SE.</p>
+
+      <p>Kolik času připadlo na kterou část, změříte v DAX Studiu se zapnutým <strong>Server Timings</strong>. Čas v záložce Output ovlivňuje i klient (přenos a vykreslení výsledku), k porovnávání výkonu se proto nehodí.</p>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Zapněte Server Timings</strong>Trasování vyžaduje administrátorská práva k modelu. V Power BI Desktop je máte automaticky.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Vyčistěte mezipaměť</strong>Tlačítkem <em>Clear Cache</em>, jinak by dotaz mohl použít výsledky z předchozího spuštění.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Spusťte dotaz</strong>A porovnejte, kolik času připadlo na FE a kolik na SE.</div></div>
+
+      <figure class="figure">
+        <img src="img/s141.png" alt="Panel Server Timings v DAX Studiu: Total 27 ms, FE 21 ms, SE 6 ms, jeden dotaz typu Scan do Storage Engine" loading="lazy" width="926" height="342">
+        <figcaption>Vlevo souhrn časů s pruhem poměru FE a SE, vpravo seznam dotazů do Storage Engine.</figcaption>
+      </figure>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Údaj</th><th>Co znamená</th><th>Na co si dát pozor</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Total</strong></td><td>Celkový čas, který server zpracovával dotaz (bez zpracování výsledku na klientovi).</td><td>Základní číslo pro porovnání verzí míry.</td></tr>
+          <tr><td><strong>SE</strong></td><td>Součet trvání všech dotazů do Storage Engine.</td><td>Velmi vysoký absolutní čas (stovky ms a víc) ukazuje na data a model.</td></tr>
+          <tr><td><strong>FE</strong></td><td>Čas ve Formula Engine, spočítaný jako Total minus SE.</td><td>Když FE výrazně převažuje nad SE, je problém spíš v logice DAX.</td></tr>
+          <tr><td><strong>SE CPU</strong></td><td>Čas procesoru strávený dotazy do SE, sečtený přes všechna jádra.</td><td>Poměr SE CPU ÷ SE hrubě naznačuje, kolik jader pracovalo paralelně. Údaj není úplně spolehlivý.</td></tr>
+          <tr><td><strong>SE Queries / SE Cache</strong></td><td>Počet dotazů do SE a kolik z nich se obsloužilo z mezipaměti SE.</td><td>Desítky drobných dotazů prozrazují neefektivní míru. Zásahy do cache při prvním (studeném) spuštění nečekejte.</td></tr>
+          <tr><td><strong><code>CallbackDataID</code></strong> v textu xmSQL</td><td>SE si během skenování volá FE kvůli výrazu, který sám neumí vyhodnotit (typicky <code>IF</code> v iterátoru).</td><td>Zpomaluje skenování a výsledek takového dotazu se neukládá do mezipaměti SE. Snažte se ho odstranit (viz <a href="#sec-if-sumx">5.7</a>).</td></tr>
+        </tbody>
+      </table></div>
+
+      <p>Na obrázku dotaz trval celkem <strong>27 ms</strong>, z toho <strong>21 ms</strong> ve Formula Engine (77,8 %) a <strong>6 ms</strong> ve Storage Engine (22,2 %). Do SE šel jeden dotaz typu <em>Scan</em>, který vrátil 2 401 řádků, a mezipaměť se nepoužila (SE Cache 0). U tak krátkého dotazu na poměru nezáleží; poměr začne být zajímavý, až když je celkový čas vysoký.</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Většina času v SE</h4>
+          <div class="sub">řešte data a model</div>
+          <ul>
+            <li>Storage Engine čte zbytečně mnoho dat.</li>
+            <li>Hledejte sloupce s vysokou kardinalitou, velké tabulky, chybějící agregace.</li>
+            <li>Zkontrolujte relace: obousměrné filtry, M:N a relace přes sloupce s mnoha hodnotami.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Většina času ve FE</h4>
+          <div class="sub">řešte zápis DAX</div>
+          <ul>
+            <li>Výpočet běží v jednom vlákně řádek po řádku.</li>
+            <li>Hledejte iterace přes velké tabulky, vnořené iterátory a přechod kontextu nad velkými tabulkami.</li>
+            <li>V xmSQL hledejte <code>CallbackDataID</code>.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div><strong>Orientační pravidlo:</strong> u dobře napsaného dotazu převažuje čas ve Storage Engine (řádově 80–90 % SE a 10–20 % FE). Na 100 % SE to nejde, protože FE stojí nad SE: posílá mu požadavky a skládá výsledek. Je-li absolutní čas SE extrémně vysoký, hledejte příčinu v modelu. Dominuje-li FE, hledejte ji v logice DAX.</div></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Je to zjednodušení.</strong> Pravidlo dává první směr, ne diagnózu. Například čas volání <code>CallbackDataID</code> se započítá do SE, i když ho způsobil DAX. A desítky drobných dotazů do SE obvykle prozrazují neefektivní míru, ne špatný model. Vždy se podívejte i na počet dotazů do SE a na jejich text.</div></div>
+    </div>
+
+    <!-- 5.5 -->
+    <div class="section" id="sec-se" data-toc="Úzké hrdlo Storage Engine">
+      <div class="section-header"><div class="section-num">5.5</div><h2>Úzké hrdlo ve Storage Engine</h2></div>
+
+      <h3>Příznaky</h3>
+      <ul>
+        <li>Server Timings: čas SE je velmi vysoký (stovky milisekund a víc).</li>
+        <li>Dotazy do SE vracejí obrovské množství řádků (sloupec <em>Rows</em> v seznamu dotazů), případně jich je velmi mnoho.</li>
+        <li>Skenují se velké tabulky faktů nebo sloupce s vysokou kardinalitou.</li>
+      </ul>
+
+      <h3>Příčiny a řešení</h3>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Příčina 1: filtr nad celou velkou tabulkou místo nad sloupcem</div>
+        <div class="collapsible-body">
+          <p><strong>Problém:</strong> <code>FILTER</code> nad tabulkou faktů pracuje s celou (rozšířenou) tabulkou. U jednoduché podmínky ji engine často umí převést na filtr pro SE, u složitější podmínky (míra, <code>RELATED</code>, kombinace sloupců) ale musí materializovat velké množství řádků a práce se přesouvá do FE.</p>
+          <div class="code-block bad" data-title="Filtr nad celou tabulkou"><pre>
+Tržby nad 100 pomalu =
+SUMX (
+    FILTER ( FactInternetSales, FactInternetSales[SalesAmount] &gt; 100 ),
+    FactInternetSales[SalesAmount]
+)
+</pre></div>
+          <p><strong>Řešení:</strong> Podmínku dejte jako filtr nad sloupcem do <code>CALCULATE</code>. Takový predikát SE zpracuje přímo při skenování sloupce a výsledek se dá znovu použít z mezipaměti.</p>
+          <div class="code-block good" data-title="Filtr nad sloupcem v CALCULATE"><pre>
+Tržby nad 100 =
+CALCULATE (
+    SUM ( FactInternetSales[SalesAmount] ),
+    FactInternetSales[SalesAmount] &gt; 100
+)
+</pre></div>
+          <p>Jak se liší <code>IF</code>, <code>FILTER</code> a filtr v <code>CALCULATE</code> uvnitř iterátoru, ukazuje podrobně <a href="#sec-if-sumx">5.7</a>.</p>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Příčina 2: chybějící agregace nad miliony řádků</div>
+        <div class="collapsible-body">
+          <p><strong>Problém:</strong> Vizuál zobrazuje data po měsících a kategoriích, ale každý dotaz skenuje desítky milionů řádků detailní tabulky faktů. SE vrací velké mezivýsledky a FE je pak musí dál zpracovat.</p>
+          <p><strong>Řešení:</strong> Přidejte agregovanou tabulku v granularitě, kterou sestavy opravdu potřebují (například denní součty po produktech), případně ji nastavte jako agregaci v modelu (<em>Manage aggregations</em>). Režimy úložiště a agregace probírá <a href="goc6441_06_rezimy.html">kapitola 6</a>.</p>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Příčina 3: relace přes sloupec s vysokou kardinalitou</div>
+        <div class="collapsible-body">
+          <p><strong>Problém:</strong> Relace (a tedy i <code>RELATED</code> a přenos filtru) přes sloupec s mnoha hodnotami, například textový klíč nebo datum s časem, je drahá. SE musí při každém dotazu spojovat velké množiny hodnot.</p>
+          <p><strong>Řešení:</strong> Vytvářejte relace přes celočíselné klíčové sloupce, ne přes popisné nebo textové sloupce. Datum s časem rozdělte na datum a čas. Kardinalitu a její vliv na kompresi vysvětluje <a href="goc6441_04_vertipaq.html">kapitola 4</a>.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5.6 -->
+    <div class="section" id="sec-fe" data-toc="Úzké hrdlo Formula Engine">
+      <div class="section-header"><div class="section-num">5.6</div><h2>Úzké hrdlo ve Formula Engine</h2></div>
+
+      <h3>Příznaky</h3>
+      <ul>
+        <li>Server Timings: čas FE výrazně převažuje nad SE.</li>
+        <li>V xmSQL se objevuje <code>CallbackDataID</code>, nebo je dotazů do SE desítky až stovky.</li>
+        <li>Míra obsahuje iterátory (<code>SUMX</code>, <code>FILTER</code>) nad velkými tabulkami, vnořené iterátory nebo <code>CALCULATE</code> uvnitř iterátoru.</li>
+      </ul>
+
+      <h3>Běžné problémy a řešení</h3>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Problém 1: SUMX tam, kde stačí SUM</div>
+        <div class="collapsible-body">
+          <div class="code-block" data-title="SUMX přes jeden sloupec"><pre>
+Tržby =
+SUMX ( FactInternetSales, FactInternetSales[SalesAmount] )
+</pre></div>
+          <div class="code-block good" data-title="SUM"><pre>
+Tržby =
+SUM ( FactInternetSales[SalesAmount] )
+</pre></div>
+          <p>Výkonem jsou obě verze <strong>stejné</strong>: <code>SUM</code> je jen zkrácený zápis <code>SUMX</code> nad jedním sloupcem a SE obě spočítá jedním dotazem. <code>SUM</code> je ale čitelnější a jasně říká, že se nic po řádcích nepočítá. Iterátor sám o sobě není problém; problém je, <em>co</em> se v něm počítá. Jednoduchý výraz jako <code>Sales[Qty] * Sales[Price]</code> zvládne SE, podmínky a volání měr už ne.</p>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Problém 2: FILTER s RELATED nad tabulkou faktů</div>
+        <div class="collapsible-body">
+          <div class="code-block bad" data-title="FILTER s RELATED v SUMX"><pre>
+Tržby Bikes pomalu =
+SUMX (
+    FILTER (
+        FactInternetSales,
+        RELATED ( DimProductCategory[EnglishProductCategoryName] ) = "Bikes"
+    ),
+    FactInternetSales[SalesAmount]
+)
+</pre></div>
+          <div class="code-block good" data-title="Filtr dimenze v CALCULATE"><pre>
+Tržby Bikes =
+CALCULATE (
+    SUM ( FactInternetSales[SalesAmount] ),
+    DimProductCategory[EnglishProductCategoryName] = "Bikes"
+)
+</pre></div>
+          <p>První verze prochází tabulku faktů řádek po řádku a pro každý řádek dohledává kategorii. Druhá filtruje malou dimenzi a filtr se do faktů přenese přes relace, což SE zvládne jedním dotazem.</p>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Problém 3: přechod kontextu nad velkou tabulkou</div>
+        <div class="collapsible-body">
+          <p><strong>Problém:</strong> <code>CALCULATE</code> (nebo míra) uvnitř iterátoru spouští pro každý řádek přechod kontextu. Nad dimenzí se stovkami tisíc zákazníků to znamená velké mezivýsledky, které musí FE zpracovat.</p>
+          <div class="code-block bad" data-title="Iterace přes celou dimenzi"><pre>
+Tržby po zákaznících =
+SUMX (
+    DimCustomer,
+    CALCULATE ( SUM ( FactInternetSales[SalesAmount] ) )
+)
+</pre></div>
+          <p>Protože je součet aditivní, vrací tato míra totéž co obyčejné <code>SUM ( FactInternetSales[SalesAmount] )</code>. Iterace je tu úplně zbytečná – <strong>nejlepší optimalizace je iterátor odstranit</strong>.</p>
+          <p>Pokud výpočet po zákaznících opravdu potřebujete (například výraz, který se po zákaznících nesčítá), iterujte přes co nejmenší tabulku: jen přes zákazníky, kteří v aktuálním kontextu něco nakoupili.</p>
+          <div class="code-block good" data-title="ADDCOLUMNS + SUMMARIZE"><pre>
+Tržby po zákaznících =
+SUMX (
+    ADDCOLUMNS (
+        SUMMARIZE ( FactInternetSales, DimCustomer[CustomerKey] ),
+        "Total", CALCULATE ( SUM ( FactInternetSales[SalesAmount] ) )
+    ),
+    [Total]
+)
+</pre></div>
+          <p><code>SUMMARIZE</code> vrátí jen zákazníky, kteří mají v tabulce faktů řádky, a <code>ADDCOLUMNS</code> k nim dopočítá hodnotu. <code>CALCULATE</code> je tu nutný: bez přechodu kontextu by sloupec <code>Total</code> obsahoval u každého zákazníka celkový součet.</p>
+          <div class="callout warning"><div class="callout-icon">⚠️</div><div>Počítané sloupce přímo v <code>SUMMARIZE</code> (<code>SUMMARIZE ( …, "Total", … )</code>) nepoužívejte. Kvůli interakci kontextů můžou vracet nesprávné výsledky. Bezpečný vzor je <code>ADDCOLUMNS</code> nad <code>SUMMARIZE</code>, případně <code>SUMMARIZECOLUMNS</code> v dotazech.</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5.7 -->
+    <div class="section" id="sec-if-sumx" data-toc="IF uvnitř SUMX">
+      <div class="section-header"><div class="section-num">5.7</div><h2>Vyhněte se funkci IF uvnitř SUMX</h2></div>
+      <p>Chceme sečíst tržby jen za položky dražší než 100 $. Všechny tři míry níže vrátí stejné číslo, ale každá jinak zatíží engine.</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">❌ IF v iterátoru</button>
+          <button class="tab-btn" type="button">➖ FILTER v iterátoru</button>
+          <button class="tab-btn" type="button">✅ Filtr v CALCULATE</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block bad"><pre>
+Total Sales of Items more than $100 Bad =
+SUMX (
+    Sales,
+    IF ( Sales[Amount] &gt; 100, Sales[Amount] )
+)
+</pre></div>
+          <p>Podmínku <code>IF</code> Storage Engine sám vyhodnotit neumí. Při skenování si proto pro každý řádek volá Formula Engine (v xmSQL uvidíte <code>CallbackDataID</code>), který kontroluje, jestli platí <code>&gt; 100</code>. Výpočet se tím zpomalí a výsledek se neuloží do mezipaměti SE.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+Total Sales of Items more than $100 =
+SUMX (
+    FILTER ( Sales, Sales[Amount] &gt; 100 ),
+    Sales[Amount]
+)
+</pre></div>
+          <p>Iterátor nedostane celou tabulku s podmínkou v každém řádku, ale už jen řádky, které podmínkou prošly. U takto jednoduché podmínky ji engine dokáže předat do SE. <code>FILTER</code> ale stále pracuje s celou tabulkou faktů (viz <a href="#sec-se">5.5</a>, příčina 1).</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block good"><pre>
+Total Sales of Items more than $100 Good =
+CALCULATE (
+    SUMX ( Sales, Sales[Amount] ),
+    Sales[Amount] &gt; 100
+)
+</pre></div>
+          <p><code>CALCULATE</code> nejprve použije filtr <code>Sales[Amount] &gt; 100</code> nad jedním sloupcem. Takový filtr Storage Engine zpracuje velmi efektivně. <code>SUMX</code> pak běží jen nad vybranou podmnožinou dat a Formula Engine do výpočtu zasahovat nemusí. V ukázkovém měření vyšla tato verze zhruba <strong>5× rychleji</strong> než verze s <code>IF</code>.</p>
+        </div>
+      </div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Obecné pravidlo: podmínku, která jen vybírá řádky, vyjádřete jako <strong>filtr</strong> (nejlépe nad sloupcem v <code>CALCULATE</code>), ne jako <code>IF</code> uvnitř iterátoru. Jak funguje filtr v CALCULATE, vysvětluje GOC644, <a href="kapitola_05_calculate.html#sec-podminka">kapitola 5.7</a>.</div></div>
+    </div>
+
+    <!-- 5.8 -->
+    <div class="section" id="sec-filtruj-drive" data-toc="Filtrujte co nejdříve">
+      <div class="section-header"><div class="section-num">5.8</div><h2>Filtrujte v kódu co nejdříve <span class="badge-adv">Pokročilé</span></h2></div>
+      <p>Následují dva dotazy, které vrací totéž: tržby, YTD a QTD po měsících, jen pro měsíce, kde nějaké tržby jsou. Míry <code>[Sales]</code>, <code>[YTD Sales]</code> (s funkcí <code>TOTALYTD</code>) a <code>[QTD Sales]</code> (s funkcí <code>TOTALQTD</code>) jsou definované v části <code>DEFINE</code> dotazu. Liší se jen pořadím <code>FILTER</code> a <code>ADDCOLUMNS</code>.</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">❌ Nejdřív počítá, pak filtruje</button>
+          <button class="tab-btn" type="button">✅ Nejdřív filtruje, pak počítá</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block bad"><pre>
+EVALUATE
+FILTER (
+    ADDCOLUMNS (
+        CROSSJOIN (
+            VALUES ( 'Date'[Calendar Year] ),
+            VALUES ( 'Date'[Month] ),
+            VALUES ( 'Date'[Month Name] )
+        ),
+        "Sales", [Sales],
+        "YTD Sales", [YTD Sales],
+        "QTD Sales", [QTD Sales]
+    ),
+    NOT ISBLANK ( [Sales] )
+)
+ORDER BY 'Date'[Calendar Year], 'Date'[Month]
+</pre></div>
+          <p><code>ADDCOLUMNS</code> nejprve spočítá všechny tři míry, včetně náročných YTD a QTD, pro <em>každou</em> kombinaci roku a měsíce. Prázdné řádky odstraní <code>FILTER</code> až nakonec, takže část práce přijde vniveč.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block good"><pre>
+EVALUATE
+ADDCOLUMNS (
+    FILTER (
+        CROSSJOIN (
+            VALUES ( 'Date'[Calendar Year] ),
+            VALUES ( 'Date'[Month] ),
+            VALUES ( 'Date'[Month Name] )
+        ),
+        NOT ISBLANK ( [Sales] )
+    ),
+    "Sales", [Sales],
+    "YTD Sales", [YTD Sales],
+    "QTD Sales", [QTD Sales]
+)
+ORDER BY 'Date'[Calendar Year], 'Date'[Month]
+</pre></div>
+          <p><code>FILTER</code> nejdřív vyřadí měsíce bez tržeb. Náročné YTD a QTD se pak počítají jen pro zbylé řádky. Tato verze byla <strong>7× rychlejší</strong>, přestože míru <code>[Sales]</code> počítá dvakrát (jednou ve filtru, jednou v ADDCOLUMNS).</p>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Levný filtr dejte co nejvíc „dovnitř“, aby drahé výpočty dostaly co nejmenší tabulku. Pár levných výpočtů navíc se vyplatí, pokud ušetří spoustu drahých.</div></div>
+    </div>
+
+    <!-- 5.9 -->
+    <div class="section" id="sec-tipy-model" data-toc="Tipy: model">
+      <div class="section-header"><div class="section-num">5.9</div><h2>Optimalizační tipy: model</h2></div>
+
+      <h3>Nižší kardinalita = rychlejší DAX</h3>
+      <p>Méně jedinečných hodnot ve sloupci znamená větší kompresi a rychlejší vyhodnocení kódu. To platí i pro rozhodnutí, které sloupce v tabulce faktů vůbec držet.</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Množství × jednotková cena</button>
+          <button class="tab-btn" type="button">Celková cena</button>
+        </div>
+        <div class="tab-panel">
+          <div class="table-wrap"><table class="compact">
+            <thead><tr><th>Datum</th><th>Produkt</th><th class="n">Qty</th><th class="n">Price Per Unit</th></tr></thead>
+            <tbody>
+              <tr><td>1. 1. 2003</td><td>A</td><td class="n">3</td><td class="n">2,5</td></tr>
+              <tr><td>1. 1. 2003</td><td>B</td><td class="n">1</td><td class="n">6,8</td></tr>
+              <tr><td>2. 1. 2003</td><td>A</td><td class="n">5</td><td class="n">2,5</td></tr>
+              <tr><td>2. 1. 2003</td><td>C</td><td class="n">3</td><td class="n">3,5</td></tr>
+            </tbody>
+          </table></div>
+          <p>Množství i jednotková cena se opakují (cena je u produktu většinou stejná), takže oba sloupce mají nízkou kardinalitu. Celkovou cenu dopočítá míra:</p>
+          <div class="code-block"><pre>
+Total Sales =
+SUMX ( Sales, Sales[Qty] * Sales[Price Per Unit] )
+</pre></div>
+        </div>
+        <div class="tab-panel">
+          <div class="table-wrap"><table class="compact">
+            <thead><tr><th>Datum</th><th>Produkt</th><th class="n">Total Sales</th></tr></thead>
+            <tbody>
+              <tr><td>1. 1. 2003</td><td>A</td><td class="n">7,5</td></tr>
+              <tr><td>1. 1. 2003</td><td>B</td><td class="n">6,8</td></tr>
+              <tr><td>2. 1. 2003</td><td>A</td><td class="n">12,5</td></tr>
+              <tr><td>2. 1. 2003</td><td>C</td><td class="n">10,5</td></tr>
+            </tbody>
+          </table></div>
+          <p>Součin množství a ceny má obvykle mnohem víc unikátních hodnot než každý z obou sloupců zvlášť. Pokud ale pracujete hlavně s celkovou cenou, stačí tento jeden sloupec a množství s jednotkovou cenou nepotřebujete.</p>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Často je lepší držet dva sloupce (množství a jednotkovou cenu) a celkovou cenu dopočítat přes <code>SUMX</code>, než materializovat všechny tři. Násobení dvou sloupců zvládne Storage Engine sám. Rozhoduje, s čím budete v sestavách opravdu pracovat.</div></div>
+
+      <h3>Počítané sloupce do Power Query</h3>
+      <p>Hlavně podmíněné sloupce patří do Power Query nebo do zdroje. V DAX jsou na místě jen sloupce s funkcemi <code>PATH</code> pro rekurzivní hierarchie (viz GOC644, <a href="kapitola_06_hierarchie.html">kapitola 6</a>), které Power Query jednoduše nahradit neumí.</p>
+
+      <h3>Obousměrné relace nasazujte obezřetně</h3>
+      <p>Obousměrná relace (například mezi tabulkou faktů a dimenzí) umožní filtrovat z obou stran. Engine pak musí filtry propagovat oběma směry, což u velkých tabulek nebo složitých modelů s více obousměrnými relacemi bývá <strong>výrazně pomalejší</strong> a model se stává nejednoznačným. U malých dimenzí může být dopad zanedbatelný.</p>
+      <p><strong>Řešení:</strong> V modelu nechte relace jednosměrné. Pokud filtr ze strany N na stranu 1 potřebujete jen v jedné míře, zapněte ho jen tam: <code>CROSSFILTER ( …, BOTH )</code> uvnitř <code>CALCULATE</code>, případně přeneste filtr funkcí <code>TREATAS</code> (viz GOC644, <a href="kapitola_05_calculate.html#sec-relace">kapitola 5.14</a> a <a href="kapitola_05_calculate.html#sec-treatas">5.15</a>).</p>
+    </div>
+
+    <!-- 5.10 -->
+    <div class="section" id="sec-tipy-kod" data-toc="Tipy: zápis kódu">
+      <div class="section-header"><div class="section-num">5.10</div><h2>Optimalizační tipy: zápis kódu</h2></div>
+      <p>Přehled pravidel, která se dají dodržovat při každém psaní míry:</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Pravidlo</th><th>Proč</th></tr></thead>
+        <tbody>
+          <tr><td>Pište kód tak, jak ho DAX pak volá</td><td>Pořadí funkcí odpovídá pořadí výpočtu (viz <a href="#sec-filtruj-drive">5.8</a>).</td></tr>
+          <tr><td>Filtrujte v kódu co nejdříve</td><td>Drahé výpočty běží nad menší tabulkou.</td></tr>
+          <tr><td>Nepočítejte stejnou věc víckrát, použijte <code>VAR</code></td><td>Proměnná se spočítá jen jednou (viz <a href="#sec-var">5.11</a>).</td></tr>
+          <tr><td>V iterátorech nahraďte <code>IF</code> filtrem</td><td>Výběr řádků zvládne Storage Engine (viz <a href="#sec-if-sumx">5.7</a>).</td></tr>
+          <tr><td>Nepoužívejte iterátor tam, kde stačí agregace</td><td>Iterace přes velkou tabulku s přechodem kontextu je drahá (viz <a href="#sec-fe">5.6</a>).</td></tr>
+          <tr><td>Dělení nulou ošetřete funkcí <code>DIVIDE</code>, ne přes <code>IF</code></td><td>DIVIDE je pro tento případ optimalizovaná a nevrací chybu.</td></tr>
+          <tr><td>Dělíte-li konstantou, použijte obyčejné lomítko <code>/</code></td><td>Konstanta nulová není, test na nulu je zbytečný.</td></tr>
+          <tr><td>Pro počet řádků použijte <code>COUNTROWS</code>, ne <code>COUNT</code></td><td>Počítá řádky tabulky a nemusí kontrolovat hodnoty sloupce.</td></tr>
+          <tr><td>V <code>CALCULATE</code> filtrujte booleovským výrazem (případně s <code>KEEPFILTERS</code>), ne <code>FILTER</code> nad celou tabulkou</td><td>Filtr nad jedním sloupcem je menší a rychlejší než filtr nad celou tabulkou.</td></tr>
+          <tr><td>Nenahrazujte <code>BLANK()</code> nulou</td><td>Vizuál pak zobrazí i řádky, které by jinak zmizely, a musí je spočítat.</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Ukázky</h3>
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">DIVIDE a /</button>
+          <button class="tab-btn" type="button">Filtr v CALCULATE</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block bad" data-title="Dělení nulou vrátí chybu"><pre>
+Marže % =
+[Profit] / [Sales]
+</pre></div>
+          <div class="code-block bad" data-title="Test přes IF"><pre>
+Marže % =
+IF ( [Sales] = 0, BLANK (), [Profit] / [Sales] )
+</pre></div>
+          <div class="code-block good" data-title="DIVIDE"><pre>
+Marže % =
+DIVIDE ( [Profit], [Sales] )
+</pre></div>
+          <p><code>DIVIDE</code> při dělení nulou vrátí <code>BLANK</code>, případně hodnotu z třetího argumentu (<code>DIVIDE ( [Profit], [Sales], 0 )</code>). Nulu jako náhradu ale volte jen tehdy, když ji opravdu potřebujete – viz poslední řádek tabulky výše. Při dělení konstantou žádný test potřeba není:</p>
+          <div class="code-block good"><pre>
+Sales (thousands) =
+[Sales] / 1000
+</pre></div>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block bad"><pre>
+Red Sales =
+CALCULATE (
+    [Sales],
+    FILTER ( 'Product', 'Product'[Color] = "Red" )
+)
+</pre></div>
+          <div class="code-block good"><pre>
+Red Sales =
+CALCULATE (
+    [Sales],
+    KEEPFILTERS ( 'Product'[Color] = "Red" )
+)
+</pre></div>
+          <p>Booleovský výraz filtruje jen sloupec <code>Color</code>, ne celou tabulku Product. <code>KEEPFILTERS</code> zachová stávající filtr na barvě, takže míra respektuje filtry z vizuálu podobně jako původní verze s <code>FILTER</code>.</p>
+        </div>
+      </div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Další doporučení vydává Microsoft v dokumentaci DAX v části <em>Best practices</em>, například článek <a href="https://learn.microsoft.com/dax/best-practices/dax-avoid-avoid-filter-as-filter-argument" target="_blank" rel="noopener">Avoid using FILTER as a filter argument</a>.</div></div>
+    </div>
+
+    <!-- 5.11 -->
+    <div class="section" id="sec-var" data-toc="VAR jako mezipaměť">
+      <div class="section-header"><div class="section-num">5.11</div><h2>VAR: mezipaměť a čitelnost</h2></div>
+      <p>Proměnná (<code>VAR</code>) je jednoduchý a účinný nástroj pro výkon i čitelnost. Hodnotu spočítáte jednou a pak ji použijete vícekrát, bez opakovaného výpočtu.</p>
+
+      <h3>Výhody VAR</h3>
+      <ul>
+        <li><strong>Výkon:</strong> hodnota se spočítá jednou, pak se na ni jen odkazuje.</li>
+        <li><strong>Čitelnost:</strong> pojmenované mezivýsledky místo vnořených funkcí.</li>
+        <li><strong>Údržba:</strong> změna logiky se dělá na jednom místě.</li>
+        <li><strong>Ladění:</strong> do <code>RETURN</code> můžete dočasně vrátit libovolnou proměnnou a zkontrolovat mezivýsledek.</li>
+      </ul>
+
+      <h3>Příklad: bez VAR a s VAR</h3>
+      <div class="code-block bad" data-title="Bez VAR: SUM(SalesAmount) je v kódu dvakrát"><pre>
+Marže % =
+DIVIDE (
+    SUM ( FactInternetSales[SalesAmount] ) - SUM ( FactInternetSales[TotalProductCost] ),
+    SUM ( FactInternetSales[SalesAmount] )
+)
+</pre></div>
+
+      <div class="code-block good" data-title="S VAR"><pre>
+Marže % =
+VAR Sales = SUM ( FactInternetSales[SalesAmount] )
+VAR Cost = SUM ( FactInternetSales[TotalProductCost] )
+RETURN
+    DIVIDE ( Sales - Cost, Sales )
+</pre></div>
+
+      <p>U jednoduchého součtu jako tady si engine stejný dotaz do SE často sám znovu použije z mezipaměti, takže rozdíl bývá malý. U složitějších výrazů (měr s iterátory nebo časovými funkcemi) ale proměnná zaručí, že se výraz opravdu spočítá jen jednou.</p>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Proměnná se spočítá v kontextu, kde je definovaná.</strong> Pozdější <code>CALCULATE</code> ani iterátor ji už nezmění, je to konstanta. Právě díky tomu se dá použít k „zamrazení“ hodnoty (například aktuálního data uvnitř <code>FILTER</code>), ale nečekejte, že se proměnná přepočítá v jiném kontextu (viz GOC644, <a href="kapitola_04_kontext.html#sec-var-chyba">kapitola 4.8</a>).</div></div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div><strong>Doporučený postup:</strong> hodnoty, které se v míře opakují, a pojmenovatelné mezivýsledky ukládejte do <code>VAR</code>. Kód je výkonnější a čitelnější.</div></div>
+    </div>
+
+    <!-- Ověření -->
+    <div class="section" id="sec-overeni" data-toc="Ověřte si">
+      <div class="section-header"><div class="section-num">✔</div><h2>Ověřte si</h2></div>
+
+      <div class="quiz">
+        <div class="quiz-q">1. Analyzátor výkonu ukáže u vizuálu Dotaz DAX 11 ms a Další 159 ms. Pomůže přepsat jeho míru?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Skoro vůbec. Většinu času vizuál čeká na ostatní. Pomůže zrychlit dotazy ostatních vizuálů nebo jich mít na stránce méně.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">2. Server Timings ukáže Total 2 400 ms, z toho FE 2 100 ms a SE 300 ms, a v xmSQL se opakuje <code>CallbackDataID</code>. Kde hledáte příčinu?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">V zápisu DAX. Formula Engine dominuje a <code>CallbackDataID</code> prozrazuje, že SE volá FE kvůli výrazu, který sám neumí, typicky <code>IF</code> uvnitř iterátoru. Podmínku přepište na filtr v <code>CALCULATE</code>.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">3. Proč je <code>SUMX ( Sales, IF ( Sales[Amount] &gt; 100, Sales[Amount] ) )</code> pomalejší než stejný výpočet s filtrem v CALCULATE?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Podmínku IF musí řádek po řádku vyhodnocovat jednovláknový Formula Engine. Filtr v CALCULATE zvládne paralelní Storage Engine a SUMX pak běží jen nad vybranými řádky.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">4. Je <code>SUMX ( FactInternetSales, FactInternetSales[SalesAmount] )</code> pomalejší než <code>SUM ( FactInternetSales[SalesAmount] )</code>?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Ne. <code>SUM</code> je zkrácený zápis <code>SUMX</code> nad jedním sloupcem a obě verze spočítá SE stejně. Iterátor zpomalí výpočet až tehdy, když se v něm počítá něco, co SE neumí (podmínky, míry, přechod kontextu).</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">5. Dotaz nejdřív přes <code>ADDCOLUMNS</code> spočítá YTD pro všechny měsíce a pak přes <code>FILTER</code> odstraní měsíce bez tržeb. Jak ho zrychlit?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Prohodit pořadí: nejdřív <code>FILTER</code> s levnou podmínkou <code>NOT ISBLANK ( [Sales] )</code>, a teprve nad menší tabulkou <code>ADDCOLUMNS</code> s drahými mírami.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">6. Měříte dotaz podruhé a vyjde desetkrát rychleji než poprvé. Co mohlo být příčinou?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Mezipaměť Storage Engine. Analyzátor výkonu ji nevyčistí, proto ji před měřením vyčistěte v DAX Studiu tlačítkem Clear Cache.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">7. V míře definujete <code>VAR Prodej = [Sales]</code> a pak ho použijete uvnitř <code>CALCULATE ( Prodej, 'Date'[Year] = 2024 )</code>. Co míra vrátí?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Tržby v původním kontextu, ne za rok 2024. Proměnná se spočítá v kontextu, kde je definovaná, a <code>CALCULATE</code> ji už nezmění. Pokud chcete hodnotu za rok 2024, dejte do <code>CALCULATE</code> míru <code>[Sales]</code>, ne proměnnou.</div>
+      </div>
+    </div>
+
+    <div class="collapsible">
+      <div class="collapsible-header">Kam dál – doporučené zdroje</div>
+      <div class="collapsible-body">
+        <ul>
+          <li><a href="https://learn.microsoft.com/power-bi/create-reports/desktop-performance-analyzer" target="_blank" rel="noopener">Microsoft Learn: Use Performance Analyzer</a> – práce s Analyzátorem výkonu v Power BI Desktopu</li>
+          <li><a href="https://learn.microsoft.com/power-bi/guidance/power-bi-optimization" target="_blank" rel="noopener">Microsoft Learn: Optimization guide for Power BI</a> – přehled optimalizace modelu, vizuálů i prostředí</li>
+          <li><a href="https://learn.microsoft.com/dax/best-practices/dax-variables" target="_blank" rel="noopener">Microsoft Learn: Use variables to improve your DAX formulas</a> – proměnné a výkon</li>
+          <li><a href="https://daxstudio.org/" target="_blank" rel="noopener">DAX Studio</a> – Server Timings, Query Plan, xmSQL a čištění mezipaměti</li>
+          <li><a href="https://www.sqlbi.com/articles/best-practices-using-summarize-and-addcolumns/" target="_blank" rel="noopener">SQLBI: Best practices using SUMMARIZE and ADDCOLUMNS</a> – proč nepočítat sloupce přímo v SUMMARIZE</li>
+          <li>Navazující <a href="goc6441_06_rezimy.html">kapitola 6</a> – režimy připojení, DirectQuery a složené modely z pohledu výkonu</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="summary">
+      <h3>Shrnutí</h3>
+      <ul>
+        <li>Nejdřív měřit, pak optimalizovat: Analyzátor výkonu najde pomalý vizuál, Server Timings v DAX Studiu ukáže, kde se v enginu ztrácí čas. Před měřením vyčistěte mezipaměť.</li>
+        <li>Analyzátor výkonu rozloží dobu načtení na Dotaz DAX, Direct Query, Zobrazení vizuálu a Další. Dlouhé Další znamená čekání na jiné vizuály.</li>
+        <li>Orientačně: většina času v SE ukazuje na data a model (kardinalita, velké tabulky, relace, chybějící agregace), většina ve FE na zápis DAX (iterátory, <code>CallbackDataID</code>, přechod kontextu nad velkými tabulkami).</li>
+        <li>Podmínky vyjadřujte jako filtr nad sloupcem v <code>CALCULATE</code>, ne jako <code>IF</code> v iterátoru ani <code>FILTER</code> nad celou tabulkou faktů.</li>
+        <li>Filtrujte co nejdříve, nepoužívejte iterátor tam, kde stačí agregace, používejte <code>DIVIDE</code> a <code>COUNTROWS</code> a nenahrazujte BLANK nulou.</li>
+        <li><code>VAR</code> spočítá výraz jen jednou a zpřehlední kód. Pozor: hodnota proměnné se v pozdějším <code>CALCULATE</code> nemění.</li>
+      </ul>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

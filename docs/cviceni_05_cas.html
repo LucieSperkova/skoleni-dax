@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Time Intelligence — Cvičení</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu cvičení, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">Cvičení 5 / 7 · ke kapitole 7</div>
+      <h1>Time Intelligence</h1>
+      <div class="hero-subtitle">Kumulace od začátku roku i fiskálního roku, srovnání s minulým rokem a měsícem, klouzavý a průběžný součet a stav skladu ke konci období.</div>
+      <div class="hero-meta"><span>⏱ cca 45–60 minut</span><span>🗄️ GOC644_cviceni.pbix z cvičení 4</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>V tomto cvičení</h3>
+      <ul>
+        <li>napíšete míry YTD pro kalendářní i fiskální rok,</li>
+        <li>porovnáte tržby s minulým rokem a minulým měsícem a spočítáte meziroční změnu,</li>
+        <li>spočítáte celý předchozí rok, pevné období, klouzavý součet za 3 měsíce a průběžný součet od začátku dat,</li>
+        <li>u stavové veličiny (zásoby na skladě) použijete stav ke konci období místo součtu,</li>
+        <li>v bonusu vytvoříte kalendář v DAX.</li>
+      </ul>
+    </div>
+
+    <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Předpoklad:</strong> <code>DimDate</code> je označená jako tabulka kalendářních dat a automatické časové měřítko je vypnuté (<a href="cviceni_01_model.html#sec-datum">cvičení 1, část 4</a>). Ve všech funkcích používejte sloupec <code>DimDate[FullDateAlternateKey]</code>, nikdy datum z faktové tabulky.</div></div>
+
+    <div class="callout info"><div class="callout-icon">ℹ️</div><div>Pro kontrolu si připravte matici: řádky <code>CalendarYear</code> a pod ním <code>EnglishMonthName</code> z <code>DimDate</code>, hodnoty <code>Total Sales</code> a postupně míry z tohoto cvičení. Data začínají 29. 12. 2010 a končí 28. 1. 2014, roky 2011 až 2013 jsou tedy úplné.</div></div>
+
+    <!-- 1 -->
+    <div class="section" id="sec-ytd" data-toc="YTD a fiskální rok">
+      <div class="section-header"><div class="section-num">1</div><h2>Od začátku roku: YTD</h2></div>
+
+      <div class="task" id="ukol-5-1">
+        <div class="task-title"><span class="task-num">Úkol 5.1</span>Tržby od začátku roku</div>
+        <p>Napište míru <code>Sales YTD</code> s tržbami od 1. ledna do konce aktuálního období. Jaká je hodnota v červnu 2013?</p>
+        <div class="check-value"><strong>Kontrola:</strong> červen 2013: 6 652 739,52; prosinec 2013 = celý rok 2013: 16 351 550,34</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míra"><pre>
+Sales YTD =
+TOTALYTD ( [Total Sales], DimDate[FullDateAlternateKey] )
+</pre></div>
+          <p>Totéž zapíšete jako <code>CALCULATE ( [Total Sales], DATESYTD ( DimDate[FullDateAlternateKey] ) )</code>. Zápis s <code>CALCULATE</code> se hodí, když potřebujete přidat další filtry (<a href="kapitola_07_cas.html#sec-ytd">kapitola 7</a>).</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-5-2">
+        <div class="task-title"><span class="task-num">Úkol 5.2</span>Fiskální rok</div>
+        <p>Fiskální rok AdventureWorks začíná 1. července. Napište míru <code>Sales FYTD</code> s tržbami od začátku fiskálního roku. Kolik je v prosinci 2013? Do matice místo kalendářního roku dejte <code>DimDate[FiscalYear]</code>: od kterého data do kterého trvá fiskální rok 2012?</p>
+        <div class="check-value"><strong>Kontrola:</strong> prosinec 2013: 9 698 810,82 (červenec až prosinec 2013); fiskální rok 2012 celkem 9 805 009,75</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míra"><pre>
+Sales FYTD =
+TOTALYTD ( [Total Sales], DimDate[FullDateAlternateKey], "6-30" )
+</pre></div>
+          <p>Třetí argument je poslední den fiskálního roku ve tvaru měsíc-den. Fiskální rok 2012 v <code>DimDate</code> trvá od 1. 7. 2012 do 30. 6. 2013: AdventureWorks pojmenovává fiskální rok podle roku, ve kterém začíná. Jinde to bývá naopak, proto si to v datech vždy ověřte.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2 -->
+    <div class="section" id="sec-srovnani" data-toc="Minulý rok a měsíc">
+      <div class="section-header"><div class="section-num">2</div><h2>Srovnání s minulým obdobím</h2></div>
+
+      <div class="task" id="ukol-5-3">
+        <div class="task-title"><span class="task-num">Úkol 5.3</span>Minulý rok a meziroční změna</div>
+        <p>Napište míry <code>Sales PY</code> (stejné období minulého roku) a <code>Sales YoY %</code> (meziroční změna v procentech). Kolik vychází za rok 2013 a za prosinec 2013? Co ukazuje <code>Sales YoY %</code> v roce 2011 a proč?</p>
+        <div class="check-value"><strong>Kontrola:</strong> rok 2013: PY 5 842 485,20, YoY +179,87 %; prosinec 2013: PY 624 502,17, YoY +200,14 %</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míry"><pre>
+Sales PY =
+CALCULATE (
+    [Total Sales],
+    SAMEPERIODLASTYEAR ( DimDate[FullDateAlternateKey] )
+)
+
+Sales YoY % =
+VAR Current = [Total Sales]
+VAR Previous = [Sales PY]
+RETURN
+    DIVIDE ( Current - Previous, Previous )
+</pre></div>
+          <p>V roce 2011 je meziroční změna obří: v minulém roce 2010 jsou jen tři prosincové dny (43 421,04). V ostatních měsících roku 2011 minulý rok chybí a <code>DIVIDE</code> vrátí prázdnou hodnotu místo chyby. U neúplných období srovnání s minulým rokem nedává smysl. Jak taková období skrýt, ukazuje <a href="kapitola_07_cas.html#sec-chyby">kapitola 7</a>.</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-5-4">
+        <div class="task-title"><span class="task-num">Úkol 5.4</span>Minulý měsíc</div>
+        <p>Napište míru <code>Sales PM</code> s tržbami za předchozí měsíc. Kolik ukáže v lednu 2013?</p>
+        <div class="check-value"><strong>Kontrola:</strong> leden 2013: 624 502,17 (prosinec 2012)</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míra"><pre>
+Sales PM =
+CALCULATE (
+    [Total Sales],
+    DATEADD ( DimDate[FullDateAlternateKey], -1, MONTH )
+)
+</pre></div>
+          <p>Varianta s <code>PREVIOUSMONTH</code> dává v řádcích měsíců stejný výsledek. V řádku roku se ale liší: <code>PREVIOUSMONTH</code> vrátí měsíc před prvním dnem roku (prosinec předchozího roku), <code>DATEADD</code> posune celý rok o měsíc.</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-5-5">
+        <div class="task-title"><span class="task-num">Úkol 5.5</span>Celý předchozí rok</div>
+        <p>Napište míru <code>Sales Full PY</code>, která v řádku roku i měsíce ukáže tržby za <strong>celý</strong> předchozí rok. Kolik ukáže v březnu 2013? A v čem se liší od <code>Sales PY</code>?</p>
+        <div class="check-value"><strong>Kontrola:</strong> březen 2013 i celý rok 2013: 5 842 485,20 (celý rok 2012)</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míra"><pre>
+Sales Full PY =
+CALCULATE (
+    [Total Sales],
+    PARALLELPERIOD ( DimDate[FullDateAlternateKey], -1, YEAR )
+)
+</pre></div>
+          <p><code>PARALLELPERIOD</code> posune období a rozšíří ho na celé jednotky intervalu, tady na celý rok. <code>Sales PY</code> v březnu 2013 vrátí jen březen 2012 (373 483,01), <code>Sales Full PY</code> celý rok 2012. Hodí se pro podíl měsíce na loňském roce (<a href="kapitola_07_cas.html#sec-pp">kapitola 7</a>).</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-5-6">
+        <div class="task-title"><span class="task-num">Úkol 5.6</span>Pevné období: první pololetí 2013</div>
+        <p>Napište míru <code>Sales H1 2013</code> s tržbami za leden až červen 2013, bez ohledu na rok vybraný ve vizuálu.</p>
+        <div class="check-value"><strong>Kontrola:</strong> 6 652 739,52 (stejně jako YTD v červnu 2013)</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míra"><pre>
+Sales H1 2013 =
+CALCULATE (
+    [Total Sales],
+    DATESBETWEEN (
+        DimDate[FullDateAlternateKey],
+        DATE ( 2013, 1, 1 ),
+        DATE ( 2013, 6, 30 )
+    )
+)
+</pre></div>
+          <p><code>DATESBETWEEN</code> vrátí data mezi dvěma daty včetně krajních. Protože filtruje sloupec data označené tabulky kalendářních dat, nahradí i filtr na rok a měsíc. Míra proto ukáže stejné číslo v každém řádku.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3 -->
+    <div class="section" id="sec-soucty" data-toc="Klouzavý a průběžný součet">
+      <div class="section-header"><div class="section-num">3</div><h2>Klouzavý a průběžný součet</h2></div>
+
+      <div class="task" id="ukol-5-7">
+        <div class="task-title"><span class="task-num">Úkol 5.7</span>Klouzavé 3 měsíce</div>
+        <p>Napište míru <code>Sales Rolling 3M</code> se součtem tržeb za poslední tři měsíce včetně aktuálního. Dejte ji do spojnicového grafu podle měsíců vedle <code>Total Sales</code>. Kolik je v prosinci 2013?</p>
+        <div class="check-value"><strong>Kontrola:</strong> prosinec 2013: 5 328 573,76 (říjen až prosinec 2013)</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míra"><pre>
+Sales Rolling 3M =
+CALCULATE (
+    [Total Sales],
+    DATESINPERIOD (
+        DimDate[FullDateAlternateKey],
+        MAX ( DimDate[FullDateAlternateKey] ),
+        -3,
+        MONTH
+    )
+)
+</pre></div>
+          <p><code>DATESINPERIOD</code> vrátí data tří měsíců zpětně od posledního dne v kontextu. Čára v grafu je hladší než měsíční tržby, ale je to součet, ne průměr. Klouzavý průměr dostanete vydělením třemi, nebo přesněji počtem měsíců s daty.</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-5-8">
+        <div class="task-title"><span class="task-num">Úkol 5.8</span>Průběžný součet od začátku dat</div>
+        <p>Napište míru <code>Sales Running Total</code> s tržbami od prvního dne v datech do konce aktuálního období. Kolik ukazuje na konci roku 2012?</p>
+        <div class="check-value"><strong>Kontrola:</strong> konec roku 2012: 12 961 432,16</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míra"><pre>
+Sales Running Total =
+VAR LastVisibleDate = MAX ( DimDate[FullDateAlternateKey] )
+RETURN
+    CALCULATE (
+        [Total Sales],
+        DimDate[FullDateAlternateKey] &lt;= LastVisibleDate
+    )
+</pre></div>
+          <p>Podmínka v <code>CALCULATE</code> nahradí filtr na datu všemi daty do posledního viditelného dne. Proměnná se spočítá v původním kontextu, ještě než <code>CALCULATE</code> filtr změní (<a href="kapitola_07_cas.html#sec-rt">kapitola 7</a>). Protože je <code>DimDate</code> označená jako tabulka kalendářních dat, zruší se zároveň i filtr na rok a měsíc.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4 -->
+    <div class="section" id="sec-stav" data-toc="Stav ke konci období">
+      <div class="section-header"><div class="section-num">4</div><h2>Stav skladu ke konci období <span class="badge-adv">Pokročilé</span></h2></div>
+      <p>Tržby se v čase sčítají, zásoby ne: stav skladu k 31. prosinci není součtem denních stavů za prosinec. Takové míře se říká polo-aditivní (<a href="kapitola_07_cas.html#sec-stav">kapitola 7</a>).</p>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Načtěte FactProductInventory</strong>Ze stejné databáze načtěte tabulku <code>FactProductInventory</code> a ponechte sloupce ProductKey, DateKey a UnitsBalance. Tabulka obsahuje denní stav zásob každého produktu.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Relace</strong><code>FactProductInventory[DateKey]</code> → <code>DimDate[DateKey]</code> a <code>FactProductInventory[ProductKey]</code> → <code>DimProduct[ProductKey]</code>, obě 1:N a jednosměrné. Klíče ve faktové tabulce skryjte.</div></div>
+
+      <div class="task" id="ukol-5-9">
+        <div class="task-title"><span class="task-num">Úkol 5.9</span>Součet, nebo stav?</div>
+        <p>Dejte součet <code>UnitsBalance</code> do matice podle roku a měsíce. Kolik ukazuje prosinec 2013? Napište míru <code>Units End of Period</code>, která v každém období ukáže stav k jeho poslednímu dni.</p>
+        <div class="check-value"><strong>Kontrola:</strong> stav k 31. 12. 2013: 258 794 kusů (prostý součet za prosinec ukazuje nesmyslných 8 027 443)</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míra"><pre>
+Units End of Period =
+CALCULATE (
+    SUM ( FactProductInventory[UnitsBalance] ),
+    LASTDATE ( DimDate[FullDateAlternateKey] )
+)
+</pre></div>
+          <p><code>LASTDATE</code> vrátí poslední den období v kontextu: v řádku měsíce poslední den měsíce, v řádku roku 31. prosince. Stejně funguje <code>CLOSINGBALANCEMONTH</code> nebo <code>CLOSINGBALANCEYEAR</code>.</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-5-10">
+        <div class="task-title"><span class="task-num">Úkol 5.10</span>Prázdný rok 2014</div>
+        <p>Proč je <code>Units End of Period</code> v roce 2014 prázdná, i když v lednu až červnu 2014 stav vidíte? Opravte míru tak, aby v roce 2014 ukázala poslední známý stav.</p>
+        <div class="check-value"><strong>Kontrola:</strong> rok 2014: 258 981 kusů (stav k 30. 6. 2014)</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <p><code>DimDate</code> sahá až do 31. 12. 2014, ale zásoby jen do 30. 6. 2014. <code>LASTDATE</code> vrátí 31. 12. 2014 a k tomu dni žádný stav není. Místo posledního dne kalendáře je potřeba poslední den, pro který existují data:</p>
+          <div class="code-block" data-title="míra"><pre>
+Units End of Period =
+CALCULATE (
+    SUM ( FactProductInventory[UnitsBalance] ),
+    LASTNONBLANK (
+        DimDate[FullDateAlternateKey],
+        CALCULATE ( SUM ( FactProductInventory[UnitsBalance] ) )
+    )
+)
+</pre></div>
+          <p><code>LASTNONBLANK</code> projde data od konce a vrátí poslední den, pro který výraz není prázdný. Vnitřní <code>CALCULATE</code> zajistí přechod kontextu, aby se součet počítal pro každý den zvlášť (<a href="kapitola_07_cas.html#sec-stav">kapitola 7</a>).</p>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- 5 -->
+    <div class="section" id="sec-kalendar" data-toc="Kalendář v DAX">
+      <div class="section-header"><div class="section-num">5</div><h2>Bonus: kalendář v DAX</h2></div>
+      <p>Když zdroj datumovou tabulku nemá, vytvoříte ji jako počítanou tabulku (<a href="kapitola_07_cas.html#sec-calendar">kapitola 7</a>). V našem modelu ji nenapojujte, <code>DimDate</code> zůstává hlavním kalendářem. Jde jen o vyzkoušení.</p>
+
+      <div class="task" id="ukol-5-11">
+        <div class="task-title"><span class="task-num">Úkol 5.11</span>Kalendář pro roky 2010–2014</div>
+        <p>Vytvořte počítanou tabulku <code>Calendar</code> se všemi dny let 2010 až 2014 a sloupci rok, číslo měsíce, název měsíce, čtvrtletí a celočíselný klíč ve tvaru RRRRMMDD (jako <code>DateKey</code>). Kolik má řádků?</p>
+        <div class="check-value"><strong>Kontrola:</strong> 1 826 řádků; 28. 1. 2014 má klíč 20140128</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="počítaná tabulka"><pre>
+Calendar =
+ADDCOLUMNS (
+    CALENDAR ( DATE ( 2010, 1, 1 ), DATE ( 2014, 12, 31 ) ),
+    "Year", YEAR ( [Date] ),
+    "Month Number", MONTH ( [Date] ),
+    "Month", FORMAT ( [Date], "mmmm" ),
+    "Quarter", "Q" &amp; QUARTER ( [Date] ),
+    "DateKey", YEAR ( [Date] ) * 10000 + MONTH ( [Date] ) * 100 + DAY ( [Date] )
+)
+</pre></div>
+          <p>Klíč <code>DateKey</code> je potřeba, protože fakta mají datum jako celé číslo a relace mezi číslem a datem nejde. Kalendář má pokrývat celé roky, aby fungovaly funkce Time Intelligence. Po vytvoření ho označte jako tabulku kalendářních dat a seřaďte měsíce podle čísla, stejně jako <code>DimDate</code> v cvičení 1.</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-5-12">
+        <div class="task-title"><span class="task-num">Úkol 5.12</span>Proč ne CALENDARAUTO?</div>
+        <p>Vytvořte druhou tabulku jako <code>CALENDARAUTO ()</code>. Od kterého data začíná a proč? Pak obě zkušební tabulky smažte.</p>
+        <div class="check-value"><strong>Kontrola:</strong> od 1. 1. 1916, 36 160 řádků</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content"><code>CALENDARAUTO</code> projde všechna data v modelu a vezme celé roky od nejmenšího po největší. Nejstarší je datum narození zákazníka (10. 2. 1916) ve sloupci <code>DimCustomer[BirthDate]</code>, a kalendář tak má téměř sto let. Rozsah kalendáře proto raději určete sami, třeba podle minima a maxima data objednávky.</div>
+      </div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Uložte soubor</strong>Soubor › Uložit.</div></div>
+    </div>
+
+    <!-- Kontrolní seznam -->
+    <div class="section" id="sec-hotovo" data-toc="Kontrolní seznam">
+      <div class="section-header"><div class="section-num">✔</div><h2>Kontrolní seznam</h2></div>
+      <div class="summary">
+        <h3>Cvičení je hotové, když</h3>
+        <ul>
+          <li>máte míry <code>Sales YTD</code>, <code>Sales FYTD</code>, <code>Sales PY</code>, <code>Sales Full PY</code>, <code>Sales YoY %</code>, <code>Sales PM</code>, <code>Sales H1 2013</code>, <code>Sales Rolling 3M</code> a <code>Sales Running Total</code> a jejich hodnoty sedí s kontrolními čísly,</li>
+          <li>všechny míry používají sloupec <code>DimDate[FullDateAlternateKey]</code>,</li>
+          <li>v modelu je tabulka <code>FactProductInventory</code> a míra <code>Units End of Period</code> ukazuje stav ke konci období včetně roku 2014.</li>
+        </ul>
+      </div>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

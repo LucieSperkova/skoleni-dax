@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Úvod do optimalizace — GOC644</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu kapitol, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">Téma 8 / 10</div>
+      <h1>Úvod do optimalizace</h1>
+      <div class="hero-subtitle">Proč je stránka pomalá a co s tím: Analyzátor výkonu, jak DAX engine dělí práci mezi Formula a Storage Engine, co je VertiPaq a jak komprimuje data a nejčastější chyby v modelu i v kódu.</div>
+      <div class="hero-meta"><span>⏱ cca 45–60 minut</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>Po této kapitole budete umět</h3>
+      <ul>
+        <li>změřit Analyzátorem výkonu, kolik času stojí jednotlivé vizuály, a poznat, kde hledat příčinu,</li>
+        <li>navrhnout stránku sestavy tak, aby posílala na model méně dotazů,</li>
+        <li>vysvětlit rozdíl mezi Formula Engine a Storage Engine a proč chceme co nejvíc práce nechat na Storage Engine,</li>
+        <li>vysvětlit, co je VertiPaq, jak zhruba komprimuje data a proč o velikosti sloupce rozhoduje kardinalita,</li>
+        <li>zmenšit model a přepsat typické pomalé vzory v DAX.</li>
+      </ul>
+    </div>
+
+    <!-- 8.1 -->
+    <div class="section" id="sec-analyzator" data-toc="Analyzátor výkonu">
+      <div class="section-header"><div class="section-num">8.1</div><h2>Analyzátor výkonu</h2></div>
+      <p class="lead">Když je stránka pomalá, první otázka zní: <strong>který vizuál</strong> a <strong>v které fázi</strong> ztrácí čas. Odpověď dá Analyzátor výkonu (<em>Performance Analyzer</em>) přímo v Power BI Desktopu. Je jednodušší než DAX Studio nebo SQL Profiler a na první orientaci obvykle stačí.</p>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div><strong>Nejdřív měřit, pak optimalizovat.</strong> Než začnete přepisovat míry nebo předělávat model, zjistěte, kde se čas opravdu ztrácí. Bez měření snadno strávíte hodinu zrychlováním míry, která trvá 10 ms, zatímco skutečnou brzdou je úplně jiný vizuál. Po každé úpravě změřte znovu a porovnejte se stavem před ní.</div></div>
+
+      <p>Pro každý vizuál ukáže celkovou dobu načtení v milisekundách a rozloží ji do kategorií:</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Kategorie</th><th>Co do ní spadá</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Dotaz DAX</strong></td><td>Odeslání dotazu do modelu a vrácení výsledku.</td></tr>
+          <tr><td><strong>Direct Query</strong></td><td>Dotaz do zdrojové databáze. Objeví se jen u tabulek v režimu DirectQuery.</td></tr>
+          <tr><td><strong>Zobrazení vizuálu</strong></td><td>Vykreslení vizuálu včetně načtení obrázků z webu a geokódování u map.</td></tr>
+          <tr><td><strong>Další</strong></td><td>Příprava dotazů, čekání na dokončení jiných vizuálů a úlohy na pozadí.</td></tr>
+        </tbody>
+      </table></div>
+
+      <p>Příklad z Analyzátoru výkonu: vizuál „Profit od zákazníků dle počtu jejich objednávek“ se načítal 220 ms. Samotný dotaz DAX přitom trval jen 11 ms.</p>
+
+      <figure class="figure narrow">
+        <img src="img/s166.png" alt="Panel Analyzátor výkonu se seznamem vizuálů a dobou trvání; rozbalený vizuál Profit od zákazníků ukazuje Dotaz DAX 11, Zobrazení vizuálu 50 a Další 159 ms" loading="lazy" width="632" height="698">
+        <figcaption>Rozbalený vizuál ukazuje rozpad času do kategorií a odkaz <em>Kopírovat dotaz</em>.</figcaption>
+      </figure>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Kategorie</th><th class="n">Doba trvání (ms)</th></tr></thead>
+        <tbody>
+          <tr><td>Dotaz DAX</td><td class="n">11</td></tr>
+          <tr><td>Zobrazení vizuálu</td><td class="n">50</td></tr>
+          <tr><td>Další</td><td class="n">159</td></tr>
+          <tr class="total"><td>Celkem</td><td class="n">220</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Jak výsledky číst</h3>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Krátké časy nejsou problém</strong>Pokud mají dotaz i vykreslení nízké hodnoty, příčina pomalé stránky je jinde.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Dlouhý Dotaz DAX</strong>Nejspíš je špatně napsaná některá míra, nebo je problém v datovém modelu: v relacích, sloupcích, metadatech nebo v zapnutém automatickém datu a čase.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Dlouhé Další</strong>Vizuál většinou čeká na ostatní. Pomůže jen zrychlit dotazy DAX u ostatních vizuálů, nebo jich mít na stránce méně.</div></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>V příkladu výše by přepisování míry nepomohlo. Dotaz DAX trvá 11 ms, většinu času tvoří Další, tedy čekání na ostatní vizuály na stránce.</div></div>
+    </div>
+
+    <!-- 8.2 -->
+    <div class="section" id="sec-analyzator-prace" data-toc="Práce s výsledky">
+      <div class="section-header"><div class="section-num">8.2</div><h2>Analyzátor výkonu: práce s výsledky</h2></div>
+      <p>Postup měření je pořád stejný:</p>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Spustit záznam</strong>Panel otevřete na kartě Optimalizace (případně Zobrazení) → Analyzátor výkonu. V Power BI Service je k dispozici v režimu úprav sestavy.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Obnovit vizuály</strong>Buď celou stránku, nebo jen jeden vizuál ikonou <em>Analyzovat tento vizuál</em>.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Kopírovat dotaz</strong>U každého vizuálu lze zkopírovat dotaz DAX, který vizuál posílá do modelu, nebo ho rovnou spustit v zobrazení dotazů DAX.</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Exportovat do JSON</strong>Záznam se uloží do souboru, který v DAX Studiu načtete tlačítkem <em>Load Perf Data</em> a dál ho tam rozeberete.</div></div>
+
+      <figure class="figure narrow">
+        <img src="img/s167.png" alt="Pás karet DAX Studia se skupinami Power BI (Load Perf Data) a Traces (All Queries, Query Plan, Server Timings)" loading="lazy" width="652" height="366">
+        <figcaption><em>Load Perf Data</em> načte export z Analyzátoru výkonu; <em>All Queries</em> zachytí dotazy, které Desktop posílá.</figcaption>
+      </figure>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Analyzátor výkonu nevyčistí mezipaměť.</strong> Při druhém měření se výsledky můžou vzít z cache a čas vyjde nereálně krátký. Před měřením proto mezipaměť vyčistěte v DAX Studiu tlačítkem <em>Clear Cache</em>. Projeví se to i v Power BI Desktopu, protože obě aplikace pracují se stejnou instancí modelu.</div></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>S DAX Studiem a zobrazením dotazů DAX pracuje <a href="goc6441_03_dotazy.html">kapitola 3 kurzu GOC6441</a>. Zkopírovaný dotaz vizuálu je obyčejný dotaz <code>EVALUATE</code>, takže ho můžete upravovat a měřit samostatně.</div></div>
+    </div>
+
+    <!-- 8.3 -->
+    <div class="section" id="sec-vizualy-dotazy" data-toc="Výkon vizuálů">
+      <div class="section-header"><div class="section-num">8.3</div><h2>Výkon vizuálů</h2></div>
+      <p>Každý výběr v průřezu nebo filtru přepočítá všechny vizuály, kterých se týká, a každý z nich pošle do modelu vlastní dotaz. Rychlost stránky proto závisí nejen na DAX, ale i na tom, kolik dotazů vizuály pošlou a kolik dat zobrazí.</p>
+
+      <h3>Méně dotazů</h3>
+      <p>Nejlevnější dotaz je ten, který se vůbec nepošle.</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Interakce a filtry</h4>
+          <div class="sub">méně přepočítávání při každém kliknutí</div>
+          <ul>
+            <li>Vypněte interakce mezi vizuály tam, kde nejsou potřeba.</li>
+            <li>K filtrům a průřezům přidejte tlačítko <strong>Použít</strong>. Uživatel nastaví víc hodnot a dotazy se pošlou až jednou.</li>
+            <li>Používejte méně průřezů, a to jen nad dimenzními tabulkami.</li>
+            <li>Zakažte křížové filtrování mezi průřezy.</li>
+            <li>Filtry s mírami a textové filtry typu „obsahuje“ posílají víc dotazů.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Počet vizuálů na stránce</h4>
+          <div class="sub">dotazy čekají ve frontě</div>
+          <ul>
+            <li>Souběžných dotazů může běžet jen omezený počet, ostatní vizuály čekají. To je kategorie Další z 8.1.</li>
+            <li>Místo deseti samostatných karet použijte jednu kartu s více hodnotami (nový vizuál Karta).</li>
+            <li>Detaily přesuňte na stránku podrobností nebo do popisku.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Méně vizuálů a méně interakcí znamená méně dotazů na model.</div></div>
+
+      <h3 id="sec-vizualy-tabulky">Tabulky a matice</h3>
+      <p>Čím víc řádků tabulka zobrazuje, tím je pomalejší. Data se při každém načtení dekomprimují do paměti, takže tisíce řádků, které si nikdo nepřečte, stojí výkon zbytečně.</p>
+      <ul>
+        <li>Nastavte výchozí filtr nebo filtr <strong>Top N</strong>.</li>
+        <li>Vypněte celkové součty a mezisoučty, které nepotřebujete. Každý z nich je další dotaz.</li>
+        <li>Podmíněné formátování a medián nad velkým objemem dat vizuál zpomalují.</li>
+      </ul>
+
+      <h3>Při tvorbě sestavy a ve službě</h3>
+      <ul>
+        <li>Nejdřív nastavte filtry a teprve potom tahejte pole do vizuálu. Jinak se vizuál napoprvé spočítá nad všemi daty.</li>
+        <li>Soubor ukládejte na prázdné stránce. Při otevření se pak hned nic nepočítá a soubor se otevře rychleji.</li>
+        <li>Ve službě zpomaluje vykreslování i velký počet otevřených záložek v prohlížeči.</li>
+      </ul>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div>U každého vizuálu si položte otázku: <strong>potřebuje uživatel opravdu všechna tato data?</strong></div></div>
+    </div>
+
+    <!-- 8.4 -->
+    <div class="section" id="sec-vertipaq-engine" data-toc="VertiPaq engine">
+      <div class="section-header"><div class="section-num">8.4</div><h2>VertiPaq engine</h2></div>
+      <p class="lead"><strong>VertiPaq</strong> (oficiálně <em>xVelocity in-memory Analytical Engine</em>) je úložný engine importovaných modelů. Rozumět mu se vyplatí: vysvětluje, proč je jeden model malý a rychlý a jiný se stejnými daty velký a pomalý.</p>
+      <ul>
+        <li>Je to <strong>sloupcově orientovaná in-memory databáze</strong> (<em>column store</em>) pro model i data. Nejde o tradiční řádkové úložiště, jaké používá například SQL Server pro běžné tabulky.</li>
+        <li>Všechna data modelu jsou v operační paměti (RAM), takže jí potřebujete dost.</li>
+        <li>Je založený na relační logice (tabulky a relace).</li>
+        <li>Do modelu se načítají už zkomprimovaná a optimalizovaná data.</li>
+      </ul>
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Stejný engine pohání Power Pivot v Excelu, Analysis Services Tabular i Direct Lake ve Fabricu.</div></div>
+
+      <h3>Ukládání po řádcích a po sloupcích</h3>
+      <p>Klíčem k rychlosti VertiPaq je, že data ukládá po sloupcích, ne po řádcích jako provozní databáze. Rozdíl ukážeme na malé tabulce produktů:</p>
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Row store</button>
+          <button class="tab-btn" type="button">Column store</button>
+        </div>
+        <div class="tab-panel">
+          <p><strong>Dotaz: součet Unit Price za všechny produkty.</strong></p>
+          <figure class="figure diagram narrow">
+            <svg viewBox="0 0 470 326" role="img" aria-labelledby="dg-g4-rowstore">
+          <title id="dg-g4-rowstore">Tabulka produktů uložená po řádcích (ID, Name, Color, Unit Price), sloupec Unit Price zvýrazněný oranžově a šipka podél všech řádků</title>
+          <defs><marker id="dg-g4-rowstore-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <rect class="box-navy" x="10" y="10" width="50" height="34" rx="0"/>
+          <text class="t-head t-light" x="20" y="32">ID</text>
+          <rect class="box-grey" x="10" y="44" width="50" height="30" rx="0"/>
+          <text x="20" y="64">1</text>
+          <rect class="box-grey" x="10" y="74" width="50" height="30" rx="0"/>
+          <text x="20" y="94">2</text>
+          <rect class="box-grey" x="10" y="104" width="50" height="30" rx="0"/>
+          <text x="20" y="124">3</text>
+          <rect class="box-grey" x="10" y="134" width="50" height="30" rx="0"/>
+          <text x="20" y="154">4</text>
+          <rect class="box-grey" x="10" y="164" width="50" height="30" rx="0"/>
+          <text x="20" y="184">5</text>
+          <rect class="box-grey" x="10" y="194" width="50" height="30" rx="0"/>
+          <text x="20" y="214">6</text>
+          <rect class="box-grey" x="10" y="224" width="50" height="30" rx="0"/>
+          <text x="20" y="244">7</text>
+          <rect class="box-grey" x="10" y="254" width="50" height="30" rx="0"/>
+          <text x="20" y="274">8</text>
+          <rect class="box-grey" x="10" y="284" width="50" height="30" rx="0"/>
+          <text x="20" y="304">9</text>
+          <rect class="box-navy" x="60" y="10" width="150" height="34" rx="0"/>
+          <text class="t-head t-light" x="70" y="32">Name</text>
+          <rect class="box-grey" x="60" y="44" width="150" height="30" rx="0"/>
+          <text x="70" y="64">Camcorder</text>
+          <rect class="box-grey" x="60" y="74" width="150" height="30" rx="0"/>
+          <text x="70" y="94">Camera</text>
+          <rect class="box-grey" x="60" y="104" width="150" height="30" rx="0"/>
+          <text x="70" y="124">Smartphone</text>
+          <rect class="box-grey" x="60" y="134" width="150" height="30" rx="0"/>
+          <text x="70" y="154">Console</text>
+          <rect class="box-grey" x="60" y="164" width="150" height="30" rx="0"/>
+          <text x="70" y="184">TV</text>
+          <rect class="box-grey" x="60" y="194" width="150" height="30" rx="0"/>
+          <text x="70" y="214">CD</text>
+          <rect class="box-grey" x="60" y="224" width="150" height="30" rx="0"/>
+          <text x="70" y="244">Touch screen</text>
+          <rect class="box-grey" x="60" y="254" width="150" height="30" rx="0"/>
+          <text x="70" y="274">PDA</text>
+          <rect class="box-grey" x="60" y="284" width="150" height="30" rx="0"/>
+          <text x="70" y="304">Keyboard</text>
+          <rect class="box-navy" x="210" y="10" width="100" height="34" rx="0"/>
+          <text class="t-head t-light" x="220" y="32">Color</text>
+          <rect class="box-grey" x="210" y="44" width="100" height="30" rx="0"/>
+          <text x="220" y="64">Red</text>
+          <rect class="box-grey" x="210" y="74" width="100" height="30" rx="0"/>
+          <text x="220" y="94">Red</text>
+          <rect class="box-grey" x="210" y="104" width="100" height="30" rx="0"/>
+          <text x="220" y="124">White</text>
+          <rect class="box-grey" x="210" y="134" width="100" height="30" rx="0"/>
+          <text x="220" y="154">Black</text>
+          <rect class="box-grey" x="210" y="164" width="100" height="30" rx="0"/>
+          <text x="220" y="184">Blue</text>
+          <rect class="box-grey" x="210" y="194" width="100" height="30" rx="0"/>
+          <text x="220" y="214">Red</text>
+          <rect class="box-grey" x="210" y="224" width="100" height="30" rx="0"/>
+          <text x="220" y="244">Blue</text>
+          <rect class="box-grey" x="210" y="254" width="100" height="30" rx="0"/>
+          <text x="220" y="274">Black</text>
+          <rect class="box-grey" x="210" y="284" width="100" height="30" rx="0"/>
+          <text x="220" y="304">Black</text>
+          <rect class="box-navy" x="310" y="10" width="120" height="34" rx="0"/>
+          <text class="t-head t-light" x="420" y="32" text-anchor="end">Unit Price</text>
+          <rect class="hl" x="310" y="44" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="420" y="64" text-anchor="end">112,25</text>
+          <rect class="hl" x="310" y="74" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="420" y="94" text-anchor="end">97,50</text>
+          <rect class="hl" x="310" y="104" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="420" y="124" text-anchor="end">100,00</text>
+          <rect class="hl" x="310" y="134" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="420" y="154" text-anchor="end">112,25</text>
+          <rect class="hl" x="310" y="164" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="420" y="184" text-anchor="end">1 240,85</text>
+          <rect class="hl" x="310" y="194" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="420" y="214" text-anchor="end">39,99</text>
+          <rect class="hl" x="310" y="224" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="420" y="244" text-anchor="end">45,12</text>
+          <rect class="hl" x="310" y="254" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="420" y="274" text-anchor="end">120,25</text>
+          <rect class="hl" x="310" y="284" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="420" y="304" text-anchor="end">120,50</text>
+          <line class="line" x1="450" y1="46" x2="450" y2="312" marker-end="url(#dg-g4-rowstore-arr)"/>
+        </svg>
+            <figcaption>Engine prochází tabulku řádek po řádku a cenu (oranžově) čte až po ID, Name a Color.</figcaption>
+          </figure>
+          <ul>
+            <li><strong>Záznam = řádek rozdělený do sloupců.</strong> Tak o datech přirozeně přemýšlíme a tak je ukládají provozní databáze.</li>
+            <li><strong>Součet ceny = sken celé tabulky.</strong> Engine přeskakuje řádek po řádku, než se dostane k hodnotě, kterou potřebuje.</li>
+            <li><strong>Čte i to, co nepotřebuje.</strong> Projde i Name a Color, přestože počítá jen s cenou.</li>
+          </ul>
+        </div>
+        <div class="tab-panel">
+          <p><strong>Dotaz: součet Unit Price pro červené produkty.</strong></p>
+          <figure class="figure diagram narrow">
+            <svg viewBox="0 0 500 326" role="img" aria-labelledby="dg-g4-colstore">
+          <title id="dg-g4-colstore">Tabulka produktů rozdělená do samostatných sloupců; ve sloupci Color jsou zvýrazněné hodnoty Red v řádcích 1, 2 a 6 a ve sloupci Unit Price ceny ze stejných řádků</title>
+          
+          <rect class="box-navy" x="10" y="10" width="50" height="34" rx="0"/>
+          <text class="t-head t-light" x="20" y="32">ID</text>
+          <rect class="box-grey" x="10" y="44" width="50" height="30" rx="0"/>
+          <text x="20" y="64">1</text>
+          <rect class="box-grey" x="10" y="74" width="50" height="30" rx="0"/>
+          <text x="20" y="94">2</text>
+          <rect class="box-grey" x="10" y="104" width="50" height="30" rx="0"/>
+          <text x="20" y="124">3</text>
+          <rect class="box-grey" x="10" y="134" width="50" height="30" rx="0"/>
+          <text x="20" y="154">4</text>
+          <rect class="box-grey" x="10" y="164" width="50" height="30" rx="0"/>
+          <text x="20" y="184">5</text>
+          <rect class="box-grey" x="10" y="194" width="50" height="30" rx="0"/>
+          <text x="20" y="214">6</text>
+          <rect class="box-grey" x="10" y="224" width="50" height="30" rx="0"/>
+          <text x="20" y="244">7</text>
+          <rect class="box-grey" x="10" y="254" width="50" height="30" rx="0"/>
+          <text x="20" y="274">8</text>
+          <rect class="box-grey" x="10" y="284" width="50" height="30" rx="0"/>
+          <text x="20" y="304">9</text>
+          <rect class="box-navy" x="80" y="10" width="150" height="34" rx="0"/>
+          <text class="t-head t-light" x="90" y="32">Name</text>
+          <rect class="box-grey" x="80" y="44" width="150" height="30" rx="0"/>
+          <text x="90" y="64">Camcorder</text>
+          <rect class="box-grey" x="80" y="74" width="150" height="30" rx="0"/>
+          <text x="90" y="94">Camera</text>
+          <rect class="box-grey" x="80" y="104" width="150" height="30" rx="0"/>
+          <text x="90" y="124">Smartphone</text>
+          <rect class="box-grey" x="80" y="134" width="150" height="30" rx="0"/>
+          <text x="90" y="154">Console</text>
+          <rect class="box-grey" x="80" y="164" width="150" height="30" rx="0"/>
+          <text x="90" y="184">TV</text>
+          <rect class="box-grey" x="80" y="194" width="150" height="30" rx="0"/>
+          <text x="90" y="214">CD</text>
+          <rect class="box-grey" x="80" y="224" width="150" height="30" rx="0"/>
+          <text x="90" y="244">Touch screen</text>
+          <rect class="box-grey" x="80" y="254" width="150" height="30" rx="0"/>
+          <text x="90" y="274">PDA</text>
+          <rect class="box-grey" x="80" y="284" width="150" height="30" rx="0"/>
+          <text x="90" y="304">Keyboard</text>
+          <rect class="box-navy" x="250" y="10" width="100" height="34" rx="0"/>
+          <text class="t-head t-light" x="260" y="32">Color</text>
+          <rect class="hl" x="250" y="44" width="100" height="30" rx="0"/>
+          <text class="t-head t-light" x="260" y="64">Red</text>
+          <rect class="hl" x="250" y="74" width="100" height="30" rx="0"/>
+          <text class="t-head t-light" x="260" y="94">Red</text>
+          <rect class="box-grey" x="250" y="104" width="100" height="30" rx="0"/>
+          <text x="260" y="124">White</text>
+          <rect class="box-grey" x="250" y="134" width="100" height="30" rx="0"/>
+          <text x="260" y="154">Black</text>
+          <rect class="box-grey" x="250" y="164" width="100" height="30" rx="0"/>
+          <text x="260" y="184">Blue</text>
+          <rect class="hl" x="250" y="194" width="100" height="30" rx="0"/>
+          <text class="t-head t-light" x="260" y="214">Red</text>
+          <rect class="box-grey" x="250" y="224" width="100" height="30" rx="0"/>
+          <text x="260" y="244">Blue</text>
+          <rect class="box-grey" x="250" y="254" width="100" height="30" rx="0"/>
+          <text x="260" y="274">Black</text>
+          <rect class="box-grey" x="250" y="284" width="100" height="30" rx="0"/>
+          <text x="260" y="304">Black</text>
+          <rect class="box-navy" x="370" y="10" width="120" height="34" rx="0"/>
+          <text class="t-head t-light" x="480" y="32" text-anchor="end">Unit Price</text>
+          <rect class="hl" x="370" y="44" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="480" y="64" text-anchor="end">112,25</text>
+          <rect class="hl" x="370" y="74" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="480" y="94" text-anchor="end">97,50</text>
+          <rect class="box-grey" x="370" y="104" width="120" height="30" rx="0"/>
+          <text x="480" y="124" text-anchor="end">100,00</text>
+          <rect class="box-grey" x="370" y="134" width="120" height="30" rx="0"/>
+          <text x="480" y="154" text-anchor="end">112,25</text>
+          <rect class="box-grey" x="370" y="164" width="120" height="30" rx="0"/>
+          <text x="480" y="184" text-anchor="end">1 240,85</text>
+          <rect class="hl" x="370" y="194" width="120" height="30" rx="0"/>
+          <text class="t-head t-light" x="480" y="214" text-anchor="end">39,99</text>
+          <rect class="box-grey" x="370" y="224" width="120" height="30" rx="0"/>
+          <text x="480" y="244" text-anchor="end">45,12</text>
+          <rect class="box-grey" x="370" y="254" width="120" height="30" rx="0"/>
+          <text x="480" y="274" text-anchor="end">120,25</text>
+          <rect class="box-grey" x="370" y="284" width="120" height="30" rx="0"/>
+          <text x="480" y="304" text-anchor="end">120,50</text>
+        </svg>
+            <figcaption>Každý sloupec leží zvlášť. Zvýrazněné jsou jen buňky, které engine pro výsledek potřebuje: Red ve sloupci Color a ceny ze stejných řádků.</figcaption>
+          </figure>
+          <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Sloupce jsou fyzicky oddělené</strong>Každý sloupec má vlastní blok paměti.</div></div>
+          <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Nejdřív sken sloupce Color</strong>Engine najde čísla řádků s hodnotou Red: 1, 2 a 6.</div></div>
+          <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Pak stejné řádky ve sloupci Unit Price</strong>112,25 + 97,50 + 39,99 = <strong>249,74</strong>. Sloupec Name se vůbec nečte.</div></div>
+        </div>
+      </div>
+
+      <h3>Výhody sloupcového úložiště pro BI</h3>
+      <ul>
+        <li><strong>Lepší komprese:</strong> podobné hodnoty leží vedle sebe, a proto se dobře komprimují.</li>
+        <li><strong>Rychlejší agregace:</strong> <code>SUM ( Product[Unit Price] )</code> čte jen sloupec Unit Price, ostatní sloupce tabulky ho nezdržují.</li>
+        <li><strong>Menší paměť:</strong> model zabírá typicky 5× až 10× méně místa než stejná data v řádkovém úložišti.</li>
+      </ul>
+
+      <h3>Column store, nebo row store?</h3>
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Column store</h4>
+          <div class="sub">VertiPaq</div>
+          <ul>
+            <li>Umožňuje kompresi: menší nároky na paměť a lepší využití hardwaru.</li>
+            <li>Vertikální skenování: rychlý přístup k jednotlivým sloupcům, které leží v souvislém bloku paměti.</li>
+            <li>Víc sloupců v dotazu = víc času a CPU na <strong>materializaci</strong> řádků (skládání hodnot ze sloupců zpět do řádků).</li>
+            <li>Mnoho podmínek z různých sloupců = složitý algoritmus náročný na RAM. Engine čte různé bloky paměti v různých časech a mezivýsledky drží v dočasném úložišti.</li>
+            <li>V extrému se engine může pro výpočet rozhodnout pro row store.</li>
+            <li>Data nejdou měnit po jednotlivých řádcích. Změny přinese až obnovení modelu, při kterém se sloupce znovu zakódují a zkomprimují.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Row store</h4>
+          <div class="sub">provozní databáze</div>
+          <ul>
+            <li>Hodně zbytečného čtení, než se dostane k potřebné hodnotě.</li>
+            <li>Lineární algoritmus: rychlý přístup k celým řádkům.</li>
+            <li>Není potřeba materializace.</li>
+            <li>Rychlý zápis a úprava jednotlivých řádků, proto ho používají provozní databáze.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Je levnější navýšit práci CPU, než číst zbytečná data. Proto VertiPaq ukládá po sloupcích. Pro vás z toho plyne: čím méně sloupců výpočet potřebuje, tím rychleji poběží.</div></div>
+
+      <h3>Jak VertiPaq data komprimuje</h3>
+      <p>Výkon dotazů úzce souvisí s velikostí dat: čím méně paměti sloupec zabírá, tím rychleji ho engine přečte. VertiPaq proto každý sloupec komprimuje zvlášť a podle jeho obsahu volí jednu ze tří technik:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Technika</th><th>Kdy ji použije</th><th>Princip</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Value Encoding</strong></td><td>celá čísla (i typ měna)</td><td>Čísla přepočítá na menší rozsah, například odečte nejnižší hodnotu sloupce. Menší čísla zaberou méně bitů.</td></tr>
+          <tr><td><strong>Dictionary Encoding</strong></td><td>text a ostatní sloupce</td><td>Každá unikátní hodnota se uloží jen jednou do slovníku a ve sloupci zůstanou jen krátká čísla (indexy) do něj.</td></tr>
+          <tr><td><strong>Run Length Encoding (RLE)</strong></td><td>navíc tam, kde se hodnoty opakují po sobě</td><td>Místo každého řádku uloží hodnotu a kolikrát se za sebou opakuje.</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Co rozhoduje o velikosti sloupce</h3>
+      <ul>
+        <li><strong>Kardinalita</strong> (počet unikátních hodnot) je hlavní faktor. Sloupec Země zákazníka s pár stovkami hodnot se zkomprimuje výborně, číslo objednávky nebo GUID skoro vůbec.</li>
+        <li><strong>Seřazení a opakování hodnot:</strong> čím delší úseky stejných hodnot, tím víc ušetří RLE.</li>
+        <li><strong>Počet řádků</strong> tabulky.</li>
+        <li><strong>Datový typ</strong> má menší vliv, než by se čekalo: ovlivní hlavně velikost slovníku.</li>
+        <li><strong>Počítané sloupce</strong> se komprimují hůř než sloupce z Power Query nebo ze zdroje.</li>
+      </ul>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div><strong>Datum a čas rozdělte do dvou sloupců.</strong> Sloupec s datem i časem má skoro tolik unikátních hodnot jako řádků. Samotné datum má za rok jen 365 hodnot a samotný čas (na sekundy) nejvýš 86 400, takže kardinalita obou sloupců výrazně klesne.</div></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Jednotlivé techniky komprese i s ukázkami rozebírá navazující kurz GOC6441, <a href="goc6441_04_vertipaq.html">téma 4</a>.</div></div>
+    </div>
+
+    <!-- 8.5 -->
+    <div class="section" id="sec-engine" data-toc="DAX Engine">
+      <div class="section-header"><div class="section-num">8.5</div><h2>DAX Engine</h2></div>
+      <p>Abychom pochopili, proč je jedna míra rychlá a jiná pomalá, musíme vědět, kdo ji počítá. DAX Engine se skládá ze dvou částí:</p>
+      <p style="text-align:center;font-weight:700;font-size:1.1em">DAX Engine = Formula Engine + Storage Engine</p>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 720 380" role="img" aria-labelledby="dg-k11-engine">
+          <title id="dg-k11-engine">DAX Engine: DAX dotaz zpracuje Formula Engine na jednom jádře; data jí dodává Storage Engine (VertiPaq), který čte čtyři segmenty paralelně, každý na vlastním jádře</title>
+          <defs><marker id="dg-k11-arr-engine" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <rect class="box-grey" x="10" y="210" width="700" height="160" rx="6"/>
+          <text class="t-head" x="30" y="352">Storage Engine (VertiPaq)</text>
+          <rect class="box-grey" x="250" y="10" width="220" height="50" rx="6"/>
+          <text class="t-head" x="360" y="41" text-anchor="middle">DAX dotaz</text>
+          <line class="line" x1="360" y1="108" x2="360" y2="63" marker-end="url(#dg-k11-arr-engine)"/>
+          <rect class="box-fact" x="200" y="110" width="320" height="56" rx="6"/>
+          <text class="t-head" x="360" y="143" text-anchor="middle">Formula Engine</text>
+          <text class="t-small" x="534" y="143">1 jádro</text>
+          <rect class="box" x="30" y="240" width="150" height="56" rx="4"/>
+          <text class="t-head" x="105" y="273" text-anchor="middle">Segment</text>
+          <text class="t-small" x="105" y="316" text-anchor="middle">1 jádro</text>
+          <line class="line" x1="105" y1="238" x2="250" y2="169" marker-end="url(#dg-k11-arr-engine)"/>
+          <rect class="box" x="200" y="240" width="150" height="56" rx="4"/>
+          <text class="t-head" x="275" y="273" text-anchor="middle">Segment</text>
+          <text class="t-small" x="275" y="316" text-anchor="middle">1 jádro</text>
+          <line class="line" x1="275" y1="238" x2="320" y2="169" marker-end="url(#dg-k11-arr-engine)"/>
+          <rect class="box" x="370" y="240" width="150" height="56" rx="4"/>
+          <text class="t-head" x="445" y="273" text-anchor="middle">Segment</text>
+          <text class="t-small" x="445" y="316" text-anchor="middle">1 jádro</text>
+          <line class="line" x1="445" y1="238" x2="400" y2="169" marker-end="url(#dg-k11-arr-engine)"/>
+          <rect class="box" x="540" y="240" width="150" height="56" rx="4"/>
+          <text class="t-head" x="615" y="273" text-anchor="middle">Segment</text>
+          <text class="t-small" x="615" y="316" text-anchor="middle">1 jádro</text>
+          <line class="line" x1="615" y1="238" x2="470" y2="169" marker-end="url(#dg-k11-arr-engine)"/>
+        </svg>
+        <figcaption>Formula Engine běží na jednom jádře, segmenty ve Storage Engine se čtou paralelně, každý na vlastním jádře.</figcaption>
+      </figure>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>DAX dotaz</strong>Vizuál pošle do modelu dotaz DAX.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Formula Engine (1 jádro)</strong>Přeloží DAX do plánu dotazu, rozhodne, jaká data potřebuje, a na konci z nich složí výsledek. Pracuje v jednom vlákně.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Storage Engine (VertiPaq)</strong>Čte komprimovaná data po segmentech. Segmenty zpracovává paralelně, každý segment jedno jádro procesoru.</div></div>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Prostředí</th><th class="n">Velikost segmentu</th></tr></thead>
+        <tbody>
+          <tr><td>Power BI Desktop</td><td class="n">cca 1 mil. řádků</td></tr>
+          <tr><td>Velký formát modelu ve Fabric / Premium</td><td class="n">8 mil. řádků</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Segmenty jsou důvod, proč Storage Engine využije víc jader: tabulka s 4 miliony řádků má v Desktopu zhruba 4 segmenty, které se můžou číst současně. Malá tabulka s jedním segmentem se paralelně zpracovat nedá.</div></div>
+    </div>
+
+    <!-- 8.6 -->
+    <div class="section" id="sec-fe-se" data-toc="Formula a Storage Engine">
+      <div class="section-header"><div class="section-num">8.6</div><h2>Formula Engine a Storage Engine <span class="badge-adv">Pokročilé</span></h2></div>
+      <p>Obě části mají jiné schopnosti. Formula Engine umí všechno, ale pomalu. Storage Engine umí jen jednoduché věci, zato velmi rychle.</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Formula Engine (FE)</h4>
+          <div class="sub">mozek výpočtu</div>
+          <ul>
+            <li>Čte DAX, interpretuje ho a hledá cestu, jak dotaz zpracovat.</li>
+            <li><strong>Jednovláknový a sekvenční.</strong> Pracuje na jednom jádru, proto je pomalý.</li>
+            <li><strong>Čeká na Storage Engine.</strong> Dotazy mu posílá synchronně, další pošle, až SE dokončí předchozí.</li>
+            <li>Zvládne složitou logiku: joiny, agregace, podmínky, vyhledávání.</li>
+            <li><strong>Nic si nepamatuje.</strong> Jeho výsledky v paměti nezůstávají, mezipaměť plní jen SE.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Storage Engine (SE)</h4>
+          <div class="sub">rychlý pracant, u importu VertiPaq</div>
+          <ul>
+            <li>Čte data a vrací je Formula Engine.</li>
+            <li><strong>Paralelní a rychlý.</strong> Využije víc jader, každý segment jedno.</li>
+            <li>Zvládne jen jednoduché dotazy. Relace z modelu využije, složitou logiku nechá na FE.</li>
+            <li><strong>Data cache:</strong> vrací FE dočasné <em>nekomprimované</em> výsledky, které se dají znovu použít.</li>
+            <li>U DirectQuery roli SE přebírá zdrojová databáze, které FE posílá dotazy přeložené do SQL.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>Jak to uvidíte v DAX Studiu</h3>
+      <p>Dotazy, které FE posílá do Storage Engine, jsou napsané v interním jazyce <strong>xmSQL</strong>. Uvidíte je v DAX Studiu po zapnutí <em>Server Timings</em>, spolu s časem stráveným v FE a v SE.</p>
+      <p>Kolik jader Storage Engine opravdu využil, spočítáte z dvou údajů ze Server Timings:</p>
+      <p style="text-align:center;font-weight:700">počet využitých jader ≈ SE CPU ÷ SE Duration</p>
+      <p>SE CPU je čas procesoru sečtený přes všechna jádra, SE Duration je skutečně uplynulý čas. Jejich poměr proto říká, kolik jader v průměru pracovalo současně.</p>
+
+      <h3>Orientační pravidlo: kam se dívat podle Server Timings</h3>
+      <p>Server Timings rozdělí celkovou dobu dotazu na čas ve Formula Engine (FE) a ve Storage Engine (SE). Podle toho, kde je většina času, se dá odhadnout, kde hledat příčinu:</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Většina času v SE</h4>
+          <div class="sub">řešte data a model</div>
+          <ul>
+            <li>Storage Engine čte zbytečně mnoho dat.</li>
+            <li>Hledejte sloupce s vysokou kardinalitou, velké tabulky, nepotřebné sloupce a řádky.</li>
+            <li>Zkontrolujte relace: obousměrné filtry, M:N a relace přes sloupce s mnoha hodnotami.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Většina času ve FE</h4>
+          <div class="sub">řešte zápis DAX</div>
+          <ul>
+            <li>Výpočet běží v jednom vlákně řádek po řádku.</li>
+            <li>Hledejte iterace přes velké tabulky a vnořené iterátory.</li>
+            <li>V xmSQL hledejte <code>CallbackDataID</code>: SE si v něm volá FE kvůli výrazu, který sám neumí (typicky <code>IF</code> v iterátoru, viz <a href="#sec-if-sumx">8.8</a>).</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Je to zjednodušení.</strong> Pravidlo dává první směr, ne diagnózu. Například čas volání <code>CallbackDataID</code> se započítá do SE, i když ho způsobil DAX. A desítky drobných dotazů do SE obvykle prozrazují neefektivní míru, ne špatný model. Vždy se podívejte i na počet dotazů do SE a na jejich text.</div></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Čím víc práce zůstane na Formula Engine, tím pomalejší dotaz. Cílem optimalizace DAX je napsat výpočet tak, aby ho co nejvíc zvládl Storage Engine.</div></div>
+    </div>
+
+    <!-- 8.7 -->
+    <div class="section" id="sec-nastroje" data-toc="Nástroje optimalizace">
+      <div class="section-header"><div class="section-num">8.7</div><h2>Nástroje optimalizace</h2></div>
+      <p>Analyzátor výkonu ukáže, <em>který</em> vizuál je pomalý. Proč je pomalý a co v modelu zabírá místo, zjistíte bezplatnými nástroji komunity. Po instalaci se objeví na kartě <em>Externí nástroje</em> v Power BI Desktopu a připojí se rovnou k otevřenému modelu (viz <a href="kapitola_10_nastroje.html#sec-externi">kapitola 10</a>).</p>
+
+      <h3 id="sec-dax-studio">DAX Studio</h3>
+      <p>Bezplatný nástroj z <a href="https://daxstudio.org/" target="_blank" rel="noopener">daxstudio.org</a> a nejsilnější pomocník při ladění DAX. Dotaz zkopírovaný z Analyzátoru výkonu v něm spustíte a změříte znovu a znovu.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Funkce</th><th>Co ukáže</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Spouštění dotazů</strong></td><td>Výsledek DAX dotazu přímo nad modelem, bez vizuálu.</td></tr>
+          <tr><td><strong>Server Timings</strong></td><td>Kolik času strávil Formula Engine a kolik Storage Engine. Převaha Storage Engine ukazuje spíš na velká data nebo model, převaha Formula Engine spíš na zápis DAX (viz <a href="#sec-fe-se">8.6</a>).</td></tr>
+          <tr><td><strong>Query Plan</strong></td><td>Jaké operace engine při výpočtu provádí, například kolikrát prochází tabulky.</td></tr>
+          <tr><td><strong>All Queries</strong></td><td>Zachytí dotazy, které posílají vizuály. Uvidíte i zbytečně opakované dotazy.</td></tr>
+          <tr><td><strong>Format Query</strong></td><td>Naformátuje DAX kód, aby byl čitelný.</td></tr>
+          <tr><td><strong>View Metrics</strong></td><td>Spustí VertiPaq Analyzer (níže).</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3 id="sec-vertipaq-analyzer">VertiPaq Analyzer</h3>
+      <p>Odhadovat, co v modelu zabírá místo, není nutné. VertiPaq Analyzer to změří.</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Co to je</h4>
+          <div class="sub">a kde ho najdete</div>
+          <ul>
+            <li>Nástroj pro analýzu modelů Power BI, Power Pivot i Analysis Services Tabular.</li>
+            <li>Čte katalogové pohledy DMV (<em>Dynamic Management Views</em>).</li>
+            <li>Je součástí DAX Studia (Advanced → View Metrics), Tabular Editoru 3 i nástroje Bravo.</li>
+            <li>Starší excelová verze potřebuje číslo portu instance modelu. To zjistíte v DAX Studiu.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Co ukáže</h4>
+          <div class="sub">přehled celého modelu</div>
+          <ul>
+            <li>Velikost modelu a míru komprese.</li>
+            <li>Tabulky, sloupce, hierarchie a vztahy.</li>
+            <li>Datové typy a použité kódování.</li>
+            <li>Míry, počítané sloupce a tabulky.</li>
+            <li>Role.</li>
+          </ul>
+        </div>
+      </div>
+
+      <p>Jak výstup číst a podle něj model zmenšit, ukazuje na příkladu navazující kurz GOC6441, <a href="goc6441_04_vertipaq.html#sec-vertipaq-analyzer">téma 4</a>.</p>
+
+      <h3 id="sec-dalsi-nastroje">Další nástroje</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Nástroj</th><th>K čemu slouží</th></tr></thead>
+        <tbody>
+          <tr><td><strong>DAX Formatter</strong></td><td>Online formátování DAX kódu na <a href="https://www.daxformatter.com" target="_blank" rel="noopener">daxformatter.com</a>. Čitelný kód se snáz ladí i udržuje. Stejný formátovač používá DAX Studio i Bravo.</td></tr>
+          <tr><td><strong>Tabular Editor</strong></td><td>Externí editor modelu: dávkové úpravy, skripty a kontrola modelu podle doporučených pravidel (<em>Best Practice Analyzer</em>). Verze 2 je zdarma, verze 3 placená.</td></tr>
+          <tr><td><strong>ALM Toolkit</strong></td><td>Porovná dva modely a nasadí jen rozdíly. Hodí se při týmovém vývoji a verzování (viz <a href="kapitola_10_nastroje.html#sec-verzovani">kapitola 10</a>).</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Práci s DAX Studiem podrobně probírá navazující kurz GOC6441, <a href="goc6441_03_dotazy.html">téma 3</a>.</div></div>
+    </div>
+
+    <!-- 8.8 -->
+    <div class="section" id="sec-tipy" data-toc="Tipy k optimalizaci">
+      <div class="section-header"><div class="section-num">8.8</div><h2>Tipy k optimalizaci</h2></div>
+      <p>Na závěr přehled tipů, které se vyplatí dodržovat u každého modelu a každé míry. Menší model zabere méně paměti, rychleji se aktualizuje a rychleji počítá. Úsporný zápis DAX nechá víc práce na rychlém Storage Engine.</p>
+
+      <h3 id="sec-tipy-model">Model a data</h3>
+      <ul>
+        <li><strong>Star schéma</strong> bez nejednoznačných cest, vazeb M:N a zbytečných obousměrných filtrů (viz <a href="kapitola_02_model.html">kapitola 2</a>).</li>
+        <li><strong>Jen potřebná data:</strong> odstraňte nepotřebné sloupce a řádky a nechte jen historii, kterou opravdu potřebujete. Pomocné dotazy Power Query nenačítejte do modelu.</li>
+        <li><strong>Nízká kardinalita:</strong> rozdělte datum a čas, zaokrouhlete desetinná čísla na potřebnou přesnost a nenačítejte ID, která v sestavách nepotřebujete.</li>
+        <li><strong>Správné datové typy:</strong> celá čísla místo textu.</li>
+        <li><strong>Vypněte automatické datum a čas</strong> a použijte vlastní datumovou tabulku.</li>
+        <li><strong>Míry místo počítaných sloupců,</strong> vlastní sloupce raději v Power Query nebo ve zdroji. Počítané sloupce se hůř komprimují a prodlužují aktualizaci. V DAX dávají smysl hlavně sloupce s <code>PATH</code> pro rekurzivní hierarchie (viz <a href="kapitola_06_hierarchie.html">kapitola 6</a>).</li>
+        <li><strong>Co zabírá nejvíc místa,</strong> ukáže VertiPaq Analyzer.</li>
+      </ul>
+
+      <h3 id="sec-tipy-kod">Zápis DAX</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Pravidlo</th><th>Proč</th></tr></thead>
+        <tbody>
+          <tr><td>Podmínku, která jen vybírá řádky, napište jako filtr, ne jako <code>IF</code> v iterátoru</td><td>Filtr zvládne rychlý Storage Engine, <code>IF</code> musí řádek po řádku vyhodnotit Formula Engine.</td></tr>
+          <tr><td>Míru nebo <code>CALCULATE</code> uvnitř iterátoru nad velkou tabulkou používejte opatrně</td><td>Přechod kontextu proběhne pro každý řádek iterované tabulky (viz <a href="kapitola_05_calculate.html#sec-prechod">kapitola 5.13</a>).</td></tr>
+          <tr><td>Filtrujte co nejdříve</td><td>Drahé výpočty pak běží nad menší tabulkou.</td></tr>
+          <tr><td>Nepočítejte stejnou věc víckrát, použijte <code>VAR</code></td><td>Proměnná se spočítá jen jednou (viz <a href="kapitola_04_kontext.html">kapitola 4</a>).</td></tr>
+          <tr><td>Dělení nulou ošetřete funkcí <code>DIVIDE</code>, ne přes <code>IF</code></td><td>DIVIDE je pro tento případ optimalizovaná. Při dělení konstantou stačí obyčejné lomítko <code>/</code>.</td></tr>
+          <tr><td>Pro počet řádků použijte <code>COUNTROWS</code>, ne <code>COUNT</code></td><td>Počítá řádky tabulky a nemusí kontrolovat hodnoty sloupce.</td></tr>
+          <tr><td>V <code>CALCULATE</code> filtrujte sloupec, ne celou tabulku přes <code>FILTER</code></td><td>Filtr nad jedním sloupcem je menší a rychlejší.</td></tr>
+          <tr><td>Nenahrazujte <code>BLANK()</code> nulou</td><td>Vizuál pak zobrazí i řádky, které by jinak zmizely, a musí je spočítat.</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3 id="sec-if-sumx">Ukázka: IF uvnitř SUMX</h3>
+      <p>Obě míry sečtou tržby jen za položky dražší než 100 $ a vrátí stejné číslo. Liší se tím, kdo podmínku vyhodnotí.</p>
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">❌ IF v iterátoru</button>
+          <button class="tab-btn" type="button">✅ Filtr v CALCULATE</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block bad"><pre>
+Sales over 100 =
+SUMX (
+    Sales,
+    IF ( Sales[Amount] &gt; 100, Sales[Amount] )
+)
+</pre></div>
+          <p>Podmínku <code>IF</code> Storage Engine sám vyhodnotit neumí. Formula Engine ji proto kontroluje řádek po řádku v jednom vlákně přes celou tabulku.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block good"><pre>
+Sales over 100 =
+CALCULATE (
+    SUM ( Sales[Amount] ),
+    Sales[Amount] &gt; 100
+)
+</pre></div>
+          <p>Filtr <code>Sales[Amount] &gt; 100</code> zpracuje Storage Engine a součet pak běží jen nad vybranými řádky. V ukázkovém měření vyšla tato verze zhruba <strong>5× rychleji</strong>.</p>
+        </div>
+      </div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Jak pomalou míru najít, změřit a přepsat, i s dalšími ukázkami, probírá navazující kurz GOC6441, <a href="goc6441_05_ladeni.html">téma 5</a>. Další doporučení najdete v dokumentaci DAX v části <a href="https://learn.microsoft.com/dax/best-practices/dax-avoid-avoid-filter-as-filter-argument" target="_blank" rel="noopener">Best practices</a>.</div></div>
+    </div>
+
+    <!-- Ověření -->
+    <div class="section" id="sec-overeni" data-toc="Ověřte si">
+      <div class="section-header"><div class="section-num">✔</div><h2>Ověřte si</h2></div>
+
+      <div class="quiz">
+        <div class="quiz-q">1. Analyzátor výkonu ukáže u vizuálu Dotaz DAX 11 ms a Další 159 ms. Pomůže přepsat jeho míru?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Skoro vůbec. Většinu času vizuál čeká na ostatní. Pomůže zrychlit dotazy ostatních vizuálů nebo jich mít na stránce méně.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">2. Proč je <code>SUMX ( Sales, IF ( Sales[Amount] &gt; 100, Sales[Amount] ) )</code> pomalejší než stejný výpočet s filtrem v CALCULATE?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Podmínku IF musí řádek po řádku vyhodnocovat jednovláknový Formula Engine. Filtr v CALCULATE zvládne paralelní Storage Engine a SUMX pak běží jen nad vybranými řádky.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">3. Který sloupec tabulky faktů se zkomprimuje lépe: Země zákazníka, nebo Číslo objednávky?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><strong>Země zákazníka.</strong> Má jen pár stovek unikátních hodnot, takže slovník je malý a indexy krátké. Číslo objednávky má skoro tolik unikátních hodnot jako řádků. Rozhoduje kardinalita, ne délka textu.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">4. Proč se vyplatí rozdělit sloupec s datem a časem na dva?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Kombinace data a času má téměř tolik unikátních hodnot jako řádků. Samotné datum i samotný čas mají kardinalitu mnohem nižší, takže slovníky budou malé a indexy krátké.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">5. Server Timings ukáže, že dotaz strávil 90 % času ve Storage Engine a jen pár procent ve Formula Engine. Kde začnete hledat příčinu?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Spíš v datech a modelu: kardinalita sloupců, velikost tabulek a relace. Jde ale jen o orientační pravidlo. Nejdřív zkontrolujte, jestli v xmSQL nejsou <code>CallbackDataID</code> nebo desítky drobných dotazů, které by ukazovaly na neefektivní DAX.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">6. Měříte dotaz podruhé a vyjde desetkrát rychleji než poprvé. Co mohlo být příčinou?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Mezipaměť Storage Engine. Analyzátor výkonu ji nevyčistí, proto ji před měřením vyčistěte v DAX Studiu tlačítkem Clear Cache.</div>
+      </div>
+    </div>
+
+    <div class="collapsible">
+      <div class="collapsible-header">Kam dál – doporučené zdroje</div>
+      <div class="collapsible-body">
+        <ul>
+          <li><a href="https://learn.microsoft.com/power-bi/create-reports/desktop-performance-analyzer" target="_blank" rel="noopener">Microsoft Learn: Use Performance Analyzer</a> – práce s Analyzátorem výkonu v Power BI Desktopu</li>
+          <li><a href="https://learn.microsoft.com/power-bi/guidance/import-modeling-data-reduction" target="_blank" rel="noopener">Microsoft Learn: Data reduction techniques for Import modeling</a> – jak zmenšit importovaný model</li>
+          <li><a href="https://learn.microsoft.com/power-bi/guidance/power-bi-optimization" target="_blank" rel="noopener">Microsoft Learn: Optimization guide for Power BI</a> – přehled optimalizace modelu, vizuálů i prostředí</li>
+          <li><a href="https://www.sqlbi.com/tools/vertipaq-analyzer/" target="_blank" rel="noopener">SQLBI: VertiPaq Analyzer</a> a článek <a href="https://www.sqlbi.com/articles/data-model-size-with-vertipaq-analyzer/" target="_blank" rel="noopener">Data Model Size with VertiPaq Analyzer</a></li>
+          <li><a href="https://www.sqlbi.com/articles/optimizing-high-cardinality-columns-in-vertipaq/" target="_blank" rel="noopener">SQLBI: Optimizing High Cardinality Columns in VertiPaq</a> – rozdělení sloupců s vysokou kardinalitou</li>
+          <li><a href="https://daxstudio.org/" target="_blank" rel="noopener">DAX Studio</a> – Server Timings, xmSQL a čištění mezipaměti</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout success"><div class="callout-icon">✅</div><div><strong>Procvičte si:</strong> <a href="cviceni_06_optimalizace.html">Cvičení 6: Optimalizace</a> nad databází AdventureWorks DW 2019.</div></div>
+
+    <div class="summary">
+      <h3>Shrnutí</h3>
+      <ul>
+        <li>Nejdřív měřit, pak optimalizovat: optimalizujte jen to, co měření ukáže jako pomalé, a po každé změně změřte znovu.</li>
+        <li>Analyzátor výkonu rozloží dobu načtení vizuálu na Dotaz DAX, Direct Query, Zobrazení vizuálu a Další. Před měřením vyčistěte mezipaměť.</li>
+        <li>Méně vizuálů, interakcí, průřezů a mezisoučtů znamená méně dotazů na model.</li>
+        <li>Formula Engine je jednovláknový a umí všechno, Storage Engine je paralelní a umí jen jednoduché věci. Cílem je nechat co nejvíc práce na SE. Orientačně: většina času v SE ukazuje na data a model, většina ve FE na zápis DAX.</li>
+        <li>VertiPaq je sloupcová in-memory databáze. Každý sloupec komprimuje (Value Encoding, Dictionary Encoding, RLE) a jeho velikost určuje hlavně kardinalita a seřazení dat.</li>
+        <li>Filtrujte co nejdříve, nahraďte IF v iterátorech filtrem, používejte VAR, DIVIDE a COUNTROWS a nenahrazujte BLANK nulou.</li>
+      </ul>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

@@ -1,0 +1,1143 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>DAX jako dotazovací jazyk — GOC6441</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu kapitol, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">GOC6441 · Téma 3 / 7</div>
+      <h1>DAX jako dotazovací jazyk</h1>
+      <div class="hero-subtitle">DAX neslouží jen k psaní měr. Každý vizuál se modelu ptá dotazem, který vrací tabulku. Podíváme se, kde takové dotazy psát a ladit (DAX Studio, DAX Query View) jak s nimi pracují tabulkové funkce a jak z dotazu udělat datovou sadu stránkované sestavy.</div>
+      <div class="hero-meta"><span>⏱ cca 90–105 minut</span><span>🔨 DAX Studio, Power BI Report Builder</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>Po této kapitole budete umět</h3>
+      <ul>
+        <li>rozlišit DAX jako kalkulační jazyk (míry, sloupce) a jako dotazovací jazyk, který vrací tabulku,</li>
+        <li>připojit DAX Studio k modelu, spustit dotaz a změřit jeho výkon pomocí Server Timings,</li>
+        <li>používat DAX Query View v Power BI Desktop včetně rychlých dotazů, funkcí <code>INFO.*</code> a úpravy měr,</li>
+        <li>sestavit dotaz z částí <code>DEFINE</code>, <code>EVALUATE</code>, <code>ORDER BY</code> a <code>START AT</code>,</li>
+        <li>vybrat správnou tabulkovou funkci: <code>CALCULATETABLE</code>, <code>FILTER</code>, <code>SELECTCOLUMNS</code>, <code>ADDCOLUMNS</code>, <code>SUMMARIZECOLUMNS</code>, <code>TOPN</code>, <code>GENERATE</code> a další,</li>
+        <li>vytvořit malou tabulku přímo v kódu (<code>ROW</code>, <code>{ }</code>, <code>DATATABLE</code>) a definovat míru jen pro jeden dotaz,</li>
+        <li>napsat parametrizovaný dotaz DAX jako datovou sadu stránkované sestavy (Power BI Report Builder).</li>
+      </ul>
+    </div>
+
+    <!-- 3.1 -->
+    <div class="section" id="sec-daxstudio" data-toc="DAX Studio">
+      <div class="section-header"><div class="section-num">3.1</div><h2>DAX Studio</h2></div>
+      <p class="lead">DAX Studio je bezplatný open-source nástroj (<strong>daxstudio.org</strong>) pro psaní, spouštění a ladění dotazů nad datovým modelem. Kromě DAX umí i dotazy v jazyce MDX a dá se nainstalovat i jako doplněk Excelu. Nejde o nástroj Microsoftu, v komunitě kolem Power BI je ale standardem.</p>
+
+      <p>Hlavní důvod, proč se s ním vyplatí pracovat: <strong>každý vizuál v Power BI posílá do modelu dotaz v DAX a ten dotaz vždy vrací tabulku.</strong> V DAX Studiu takové dotazy píšete sami, vidíte jejich výsledek a měříte, jak dlouho trvají.</p>
+
+      <h3>Co DAX Studio umí</h3>
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Psaní a práce s modelem</h4>
+          <div class="sub">editor, metadata, export</div>
+          <ul>
+            <li>Psaní a ladění dotazů: formátování kódu, číslování řádků, komentáře, procházení metadat modelu.</li>
+            <li>Náhled výsledku v mřížce a export do souboru nebo do Excelu.</li>
+            <li>Export seznamu měr i s jejich definicemi.</li>
+            <li>Složitější výpočty s tabulkami přímo v kódu a náhled na jejich obsah.</li>
+            <li>Otevřený soubor .pbix umí zpřístupnit jako server Analysis Services, takže se na něj připojíte z Excelu.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Výkon a velikost modelu</h4>
+          <div class="sub">trasování (Traces) a VertiPaq Analyzer</div>
+          <ul>
+            <li><strong>All Queries</strong> zachytí všechny dotazy, které Power BI do modelu pošle.</li>
+            <li><strong>Server Timings</strong> ukáže statistiky o provedení dotazu (viz 3.2).</li>
+            <li><strong>Query Plan</strong> zobrazí logický a fyzický plán dotazu, podobně jako trasování v SQL Profileru.</li>
+            <li><strong>Load Perf Data</strong> načte export z Analyzátoru výkonu v Power BI Desktop.</li>
+            <li><strong>View Metrics</strong> spustí VertiPaq Analyzer, který ukáže velikost tabulek a sloupců.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>Připojení</h3>
+      <p>DAX Studio se připojí k modelu v Power Pivotu (Excel), v otevřeném Power BI Desktop, v Analysis Services i k publikovanému sémantickému modelu přes koncový bod XMLA. Současně může mít otevřených několik připojení.</p>
+
+      <figure class="figure narrow">
+        <img src="img/s138.png" alt="Dialog Connect v DAX Studiu s volbami PowerPivot Model, PBI / SSDT Model a Tabular Server" loading="lazy" width="824" height="492">
+        <figcaption>Při spuštění DAX Studio nabídne otevřené soubory Power BI Desktop (PBI / SSDT Model); k serveru nebo XMLA endpointu se připojíte přes Tabular Server.</figcaption>
+      </figure>
+
+      <h3>Rozhraní</h3>
+      <p>Okno DAX Studia má pět hlavních částí:</p>
+      <figure class="figure">
+        <img src="img/s140.png" alt="Okno DAX Studia s očíslovanými částmi: pás karet, metadata modelu, editor dotazů, výstup a stavový řádek" loading="lazy" width="1232" height="676">
+        <figcaption>Čísla v obrázku odpovídají popisu níže; dotaz <code>EVALUATE Reseller</code> vrátil 701 řádků.</figcaption>
+      </figure>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Pás karet</strong>Tlačítka <em>Run</em> (spustit dotaz), <em>Clear Cache</em>, <em>Output</em> (kam poslat výsledek), <em>Format Query</em> a skupina <em>Traces</em> se zapnutím Query Plan a Server Timings.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Metadata</strong>Vlevo strom modelu s tabulkami, sloupci a mírami. Další záložky nabízejí seznam funkcí (<em>Functions</em>) a systémová zobrazení (<em>DMV</em>).</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Editor dotazů</strong>Sem píšete dotaz v DAX nebo MDX, například <code>EVALUATE Reseller</code>.</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Výstup</strong>Záložky <em>Output</em> (zprávy a časy), <em>Results</em> (výsledná tabulka) a <em>Query History</em> (dříve spuštěné dotazy).</div></div>
+      <div class="step"><div class="step-num">5</div><div class="step-content"><strong>Stavový řádek</strong>Server, ke kterému jste připojeni, počet vrácených řádků a doba běhu dotazu.</div></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>VertiPaq Analyzer a práci s velikostí modelu podrobněji probírá <a href="goc6441_04_vertipaq.html">téma 4</a> (základy viz GOC644, <a href="kapitola_08_optimalizace.html#sec-vertipaq-analyzer">kapitola 8.7</a>).</div></div>
+    </div>
+
+    <!-- 3.2 -->
+    <div class="section" id="sec-servertimings" data-toc="Server Timings">
+      <div class="section-header"><div class="section-num">3.2</div><h2>Server Timings</h2></div>
+      <p>Čas, který vidíte v záložce Output nebo ve stavovém řádku, ovlivňuje i klient: připojení a velikost výsledku, který se přenáší a vykresluje. Kolik času strávil dotaz na serveru, změříte až se zapnutým <strong>Server Timings</strong>.</p>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Zapněte Server Timings</strong>Trasování vyžaduje administrátorská práva k modelu. V Power BI Desktop je máte automaticky.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Vyčistěte mezipaměť</strong>Tlačítkem <em>Clear Cache</em>. Jinak by dotaz mohl použít výsledky uložené z předchozího spuštění a měření by nebylo férové.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Spusťte dotaz</strong>A porovnejte, kolik času připadlo na Formula Engine (FE) a kolik na Storage Engine (SE).</div></div>
+
+      <h3>Co jednotlivá čísla znamenají</h3>
+      <figure class="figure">
+        <img src="img/s141.png" alt="Panel Server Timings v DAX Studiu: Total 27 ms, FE 21 ms, SE 6 ms, jeden dotaz typu Scan do Storage Engine" loading="lazy" width="926" height="342">
+        <figcaption>Vlevo souhrn časů s pruhem poměru FE a SE, vpravo seznam dotazů do Storage Engine.</figcaption>
+      </figure>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Údaj</th><th>Význam</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Total</strong></td><td>Celkový čas, který server zpracovával dotaz. Nezahrnuje čas, který klient potřeboval na zpracování výsledku.</td></tr>
+          <tr><td><strong>FE</strong></td><td>Čas ve Formula Engine, který vyhodnocuje výpočet. Spočítá se jako Total minus SE. Pod ním je podíl na celkovém čase.</td></tr>
+          <tr><td><strong>SE</strong></td><td>Čas ve Storage Engine, který čte data z modelu. Je to součet trvání všech dotazů do SE.</td></tr>
+          <tr><td><strong>SE CPU</strong></td><td>Čas procesoru strávený dotazy do SE. Poměr SE CPU ku SE hrubě naznačuje, kolik operací běželo paralelně. Údaj není úplně spolehlivý, nepřikládejte mu velkou váhu.</td></tr>
+          <tr><td><strong>SE Queries / SE Cache</strong></td><td>Počet dotazů do Storage Engine a kolik z nich se obsloužilo z mezipaměti.</td></tr>
+        </tbody>
+      </table></div>
+
+      <p>Na obrázku dotaz trval celkem <strong>27 ms</strong>, z toho <strong>21 ms</strong> ve Formula Engine (77,8 %) a <strong>6 ms</strong> ve Storage Engine (22,2 %). Do SE šel jeden dotaz typu <em>Scan</em>, který vrátil 2 401 řádků, a mezipaměť se nepoužila (SE Cache 0).</p>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Storage Engine je vícevláknový a zvládne víc operací paralelně, Formula Engine běží v jednom vlákně. Obecně se proto snažíte, aby dotaz strávil co nejvíc času v SE. Na 100 % to nejde, protože FE stojí nad SE: posílá mu požadavky a skládá výsledek, který se vrací klientovi.</div></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Čas v záložce Output nepoužívejte k porovnávání výkonu. Měřte vždy přes Server Timings a s vyčištěnou mezipamětí.</div></div>
+
+      <h3>Orientační hodnoty</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Údaj</th><th>Na co se dívat</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Total</strong></td><td>U dotazů pro interaktivní sestavy se snažte držet pod 1 sekundou.</td></tr>
+          <tr><td><strong>FE / SE</strong></td><td>Čím menší podíl FE, tím lépe. Když FE zabírá víc než polovinu celkového času, prověřte výpočet (iterace, vnořené iterátory).</td></tr>
+          <tr><td><strong>SE Queries</strong></td><td>Desítky drobných dotazů do SE obvykle prozrazují neefektivní míru.</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Text dotazů do SE a Query Plan <span class="badge-adv">Pokročilé</span></h3>
+      <p>Po kliknutí na řádek v seznamu dotazů do SE uvidíte jeho text v jazyce <strong>xmSQL</strong>, zjednodušené obdobě SQL, kterou Formula Engine posílá do Storage Engine.</p>
+      <ul>
+        <li><strong>Scan</strong> je běžné čtení dat ze Storage Engine. Samo o sobě není problém.</li>
+        <li><strong>CallbackDataID</strong> v textu xmSQL znamená, že Storage Engine narazil na výraz, který sám neumí spočítat (typicky <code>IF</code> uvnitř iterátoru), a pro každý řádek si volá Formula Engine. Takové dotazy jsou pomalejší a jejich výsledek se neukládá do mezipaměti. Pomůže výraz zjednodušit nebo podmínku přesunout do filtru (viz GOC644, <a href="kapitola_08_optimalizace.html#sec-if-sumx">kapitola 8.8</a>).</li>
+        <li><strong>Query Plan</strong> ukazuje logický plán (jaké operace dotaz potřebuje) a fyzický plán (jak je engine skutečně provedl). Čtení plánů je pokročilé téma; začněte u Server Timings.</li>
+      </ul>
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Jak Formula a Storage Engine spolupracují a jak dotazy ladit, rozebírá <a href="goc6441_05_ladeni.html">téma 5</a> (základy viz GOC644, <a href="kapitola_08_optimalizace.html#sec-fe-se">kapitola 8.6</a>).</div></div>
+    </div>
+
+    <!-- 3.3 -->
+    <div class="section" id="sec-queryview" data-toc="DAX Query View">
+      <div class="section-header"><div class="section-num">3.3</div><h2>DAX Query View v Power BI Desktop</h2></div>
+      <p class="lead">Část funkcí DAX Studia je přímo v Power BI Desktop. <strong>Zobrazení dotazů DAX</strong> (DAX Query View) najdete jako čtvrtý pohled v levém pruhu. Dotazy, rychlé dotazy i úpravy měr tu zvládnete bez instalace dalšího nástroje.</p>
+
+      <figure class="figure narrow">
+        <img src="img/s142.png" alt="Levý pruh Power BI Desktop se zvýrazněnou ikonou DAX Query View a tlačítkem Run" loading="lazy" width="308" height="396">
+        <figcaption>Ikona zobrazení dotazů DAX je čtvrtá v levém pruhu.</figcaption>
+      </figure>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Dotazy v záložkách</strong>Každý dotaz má vlastní záložku a dotazy se ukládají do souboru .pbix. V projektu PBIP jsou uložené jako samostatné soubory <code>.dax</code>.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Live connection</strong>Dotazy na publikovaný model spustit můžete, míry modelu ale neuvidíte ani neupravíte.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Definice po najetí myší</strong>Když v dotazu najedete myší na míru, ukáže se její vzorec, název i popis.</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>I v Service a ve Fabric</strong>U sémantického modelu je volba <em>Write DAX queries</em>. Vyžaduje právo zápisu a dotazy se tu neukládají.</div></div>
+      <div class="step"><div class="step-num">5</div><div class="step-content"><strong>Dotaz z vizuálu</strong>V Analyzátoru výkonu zvolte u vizuálu <em>Run in DAX query view</em> a dotaz, který vizuál posílá, se otevře v editoru.</div></div>
+      <div class="step"><div class="step-num">6</div><div class="step-content"><strong>Copilot</strong>Umí dotaz napsat nebo vysvětlit. Potřebuje kapacitu Fabric a v Desktopu je ve verzi preview.</div></div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div>Nejrychlejší cesta k tomu, jak se vizuál ptá modelu: Analyzátor výkonu → <em>Run in DAX query view</em>. Uvidíte skutečný dotaz, který můžete upravovat a zkoušet.</div></div>
+    </div>
+
+    <!-- 3.4 -->
+    <div class="section" id="sec-rychle-info" data-toc="Rychlé dotazy, INFO, úprava měr">
+      <div class="section-header"><div class="section-num">3.4</div><h2>Rychlé dotazy, funkce INFO a úprava měr</h2></div>
+
+      <h3>Rychlé dotazy</h3>
+      <p>Dotaz nemusíte psát od nuly. V panelu <em>Data</em> klikněte pravým tlačítkem na tabulku, sloupec nebo míru a zvolte <strong>Rychlé dotazy</strong> (<em>Quick queries</em>). Desktop vygeneruje hotový dotaz do nové záložky.</p>
+      <figure class="figure narrow">
+        <img src="img/s143.png" alt="Místní nabídka sloupce v panelu Data s položkou Quick queries a podnabídkou Show data preview, Show column statistics a Define all measures in this model" loading="lazy" width="856" height="654">
+        <figcaption>Rychlé dotazy jsou první položka místní nabídky; obsah podnabídky se liší podle toho, na co kliknete.</figcaption>
+      </figure>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Kliknete na</th><th>Nabídka</th></tr></thead>
+        <tbody>
+          <tr><td>Tabulku</td><td>Zobrazit prvních 100 řádků, statistiky sloupců</td></tr>
+          <tr><td>Sloupec</td><td>Náhled dat, statistiky sloupce</td></tr>
+          <tr><td>Míru</td><td>Vyhodnotit; definovat a vyhodnotit; definovat se závislostmi a vyhodnotit</td></tr>
+          <tr><td>Kdekoli</td><td>Definovat všechny míry v modelu</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Funkce INFO.*</h3>
+      <p>Funkce <code>INFO.*</code> vracejí metadata modelu, která dřív byla dostupná jen přes systémová zobrazení (DMV), jako běžné tabulky DAX. Dají se proto filtrovat, spojovat a dál zpracovávat. Například zjistit, na čem závisí míra Quantity:</p>
+
+      <div class="code-block" data-title="Závislosti míry"><pre>
+-- na čem závisí míra Quantity
+EVALUATE
+    INFO.CALCDEPENDENCY (
+        "Query",
+        "EVALUATE { [Quantity] }"
+    )
+</pre></div>
+
+      <p><code>INFO.CALCDEPENDENCY</code> čte DMV <code>DISCOVER_CALC_DEPENDENCY</code>. Funkce <code>INFO.VIEW.TABLES</code>, <code>INFO.VIEW.COLUMNS</code>, <code>INFO.VIEW.MEASURES</code> a <code>INFO.VIEW.RELATIONSHIPS</code> můžete použít i ve výpočtové tabulce, takže si dokumentaci modelu udržíte přímo v něm.</p>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Funkce INFO vyžadují oprávnění k zápisu do modelu. Při live connection proto nefungují.</div></div>
+
+      <h3>Úprava míry z dotazu</h3>
+      <p>Míru upravenou v části <code>DEFINE MEASURE</code> můžete uložit zpět do modelu. Buď tlačítkem <strong>Update model with changes</strong> nad editorem, nebo odkazem, který se zobrazí přímo nad definicí míry (CodeLens, např. <em>Update model: Overwrite measure</em>). Popis míry přidáte komentářem se třemi lomítky <code>///</code> nad její definicí.</p>
+      <figure class="figure">
+        <img src="img/s144.png" alt="Editor DAX Query View s tlačítkem Update model with changes a odkazem Update model: Overwrite measure nad definicí míry" loading="lazy" width="906" height="208">
+        <figcaption>Tlačítko nad editorem uloží všechny změněné míry, odkaz CodeLens jen tu jednu.</figcaption>
+      </figure>
+
+      <div class="code-block" data-title="Míra připravená k uložení do modelu"><pre>
+DEFINE
+    /// Prodané množství
+    MEASURE 'Measures_'[Quantity] = SUM ( order_item[OrderQty] )
+</pre></div>
+    </div>
+
+    <!-- 3.5 -->
+    <div class="section" id="sec-struktura" data-toc="Struktura dotazu">
+      <div class="section-header"><div class="section-num">3.5</div><h2>DAX jako dotazovací jazyk: struktura dotazu</h2></div>
+      <p class="lead">Dotaz pošle požadavek do sémantického modelu a výsledek vrátí jako <strong>tabulku</strong>. V tom se liší od míry, která vrací jednu hodnotu, i od počítaného sloupce, který vrací hodnotu pro každý řádek.</p>
+      <ul>
+        <li>Jádrem dotazu je klíčové slovo <code>EVALUATE</code>, za kterým následuje tabulkový výraz.</li>
+        <li>Svou stavbou připomíná SQL nebo MDX.</li>
+        <li>Přesně takové dotazy posílá do modelu každý vizuál v sestavě.</li>
+        <li>Spustíte ho v Zobrazení dotazů DAX (Desktop i Service), v DAX Studiu nebo ho zkopírujete z Analyzátoru výkonu.</li>
+      </ul>
+
+      <h3>Kalkulační a dotazovací DAX</h3>
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Kalkulační DAX</h4>
+          <div class="sub">míry a počítané sloupce</div>
+          <ul>
+            <li>Vyhodnocuje se v kontextu, který mu dá vizuál nebo řádek tabulky.</li>
+            <li>Odpovídá na otázku „jaká je hodnota pro tento řádek nebo filtr?“</li>
+            <li>Výsledkem je jedna hodnota (číslo, text, datum).</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Dotazovací DAX</h4>
+          <div class="sub">dotazy s EVALUATE</div>
+          <ul>
+            <li>Výsledkem je tabulka.</li>
+            <li>Odpovídá na otázku „vyberte mi tyto řádky s těmito sloupci“.</li>
+            <li>Píšete ho v DAX Studiu, v DAX Query View nebo jako datovou sadu stránkované sestavy.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Kde</th><th>Typ DAX</th><th>Příklad</th></tr></thead>
+        <tbody>
+          <tr><td>Míra v kartě</td><td>Kalkulační</td><td><code>[Sales Amount]</code> vrací číslo</td></tr>
+          <tr><td>Počítaný sloupec</td><td>Kalkulační</td><td><code>Margin = Sales[Net Price] - Sales[Unit Cost]</code> vrací hodnotu pro každý řádek</td></tr>
+          <tr><td>Dotaz v DAX Studiu nebo DAX Query View</td><td>Dotazovací</td><td><code>EVALUATE SUMMARIZECOLUMNS ( … ) ORDER BY …</code></td></tr>
+          <tr><td>Datová sada stránkované sestavy</td><td>Dotazovací</td><td><code>EVALUATE FILTER ( Sales, Sales[Quantity] &gt; 10 )</code> (viz 3.15)</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="code-block" data-title="Obecná kostra dotazu"><pre>
+DEFINE
+    MEASURE &lt;tabulka&gt;[&lt;míra&gt;] = &lt;výraz&gt;
+    VAR &lt;název&gt; = &lt;výraz&gt;
+EVALUATE
+    &lt;tabulka&gt;
+ORDER BY
+    &lt;výraz&gt; [ASC | DESC], ...
+START AT
+    &lt;hodnota&gt;, ...
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>DEFINE (volitelné)</strong>Míry a proměnné, které platí jen po dobu dotazu. Model se tím nemění.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>EVALUATE (povinné)</strong>Vyhodnotí tabulkový výraz a vrátí výslednou tabulku. V jednom dotazu jich může být víc, každý vrátí vlastní výsledek.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>ORDER BY / START AT (volitelné)</strong>Seřadí výsledek a určí, od kterého řádku začne.</div></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Řazení podle jiného sloupce (<em>Sort by column</em>) nastavené v modelu se v dotazu neuplatní. Když potřebujete výsledek v určitém pořadí, řaďte vždy v <code>ORDER BY</code>.</div></div>
+    </div>
+
+    <!-- 3.6 -->
+    <div class="section" id="sec-evaluate" data-toc="EVALUATE, ORDER BY, START AT">
+      <div class="section-header"><div class="section-num">3.6</div><h2>EVALUATE, ORDER BY a START AT</h2></div>
+      <p>Nejjednodušší dotaz je <code>EVALUATE</code> s názvem tabulky. Vrátí celou tabulku, všechny řádky i sloupce.</p>
+
+      <div class="code-block"><pre>
+EVALUATE
+Store
+ORDER BY
+    Store[Continent],
+    Store[CountryRegion]
+START AT "North America"
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>ORDER BY</strong>Seřadí prodejny podle kontinentu a v rámci kontinentu podle země.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>START AT</strong>Hodnota se vztahuje k prvnímu sloupci v ORDER BY. Výsledek začne prvním řádkem, kde je <code>Continent</code> „North America“. Předchozí kontinenty v abecedě se vynechají.</div></div>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Continent</th><th>CountryRegion</th><th>StoreName</th><th>…</th></tr></thead>
+        <tbody>
+          <tr><td>North America</td><td>Canada</td><td>…</td><td>…</td></tr>
+          <tr><td>North America</td><td>United States</td><td>…</td><td>…</td></tr>
+        </tbody>
+      </table></div>
+      <p class="table-caption">Začátek výsledku dotazu.</p>
+    </div>
+
+    <!-- 3.7 -->
+    <div class="section" id="sec-calculatetable" data-toc="CALCULATETABLE">
+      <div class="section-header"><div class="section-num">3.7</div><h2>CALCULATETABLE</h2></div>
+      <p class="lead"><code>CALCULATETABLE</code> funguje jako <code>CALCULATE</code>, jen výsledkem je tabulka. <code>CALCULATE</code> počítá skalární hodnotu, <code>CALCULATETABLE</code> vrací tabulku vyhodnocenou v upraveném kontextu filtru.</p>
+      <p>Prvním argumentem je tabulka nebo výraz, který tabulku vrací. Další argumenty jsou filtry.</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Jeden filtr</button>
+          <button class="tab-btn" type="button">Více hodnot – IN</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+EVALUATE
+CALCULATETABLE (
+    Product,
+    -- filtr
+    Product[Color] = "Red"
+)
+</pre></div>
+          <p>Vrátí všechny sloupce tabulky Product, ale jen červené produkty.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+EVALUATE
+CALCULATETABLE (
+    Product,
+    -- filtr s více výběry
+    Product[Color]
+        IN { "Red", "Blue", "White" }
+)
+</pre></div>
+          <p>Operátor <code>IN</code> s výčtem hodnot v složených závorkách nahradí několik podmínek spojených přes OR.</p>
+        </div>
+      </div>
+
+      <h3>CALCULATETABLE uvnitř CALCULATE</h3>
+      <p>Protože vrací tabulku, může <code>CALCULATETABLE</code> posloužit jako vstup pro jinou funkci, třeba pro <code>FILTER</code> uvnitř <code>CALCULATE</code>:</p>
+
+      <div class="code-block"><pre>
+CALCULATE (
+    SUM ( Sales[SalesAmount] ),
+    FILTER (
+        CALCULATETABLE (
+            Product,
+            ALL ( Product[Brand] ),
+            ALL ( Product[Color] )
+        ),
+        AND (
+            Product[Brand] = "Contoso",
+            Product[Color] = "Red"
+        )
+    )
+)
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>CALCULATETABLE</strong>Vrátí produkty bez případného filtru na značku a barvu (ten odstraní <code>ALL</code>).</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>FILTER</strong>Z nich ponechá jen červené produkty značky Contoso.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>CALCULATE</strong>Sečte prodeje právě těchto produktů.</div></div>
+
+      <h3>Vnořený CALCULATETABLE: pořadí vyhodnocení</h3>
+      <p><code>CALCULATE</code> i <code>CALCULATETABLE</code> vyhodnotí první parametr až <strong>poté</strong>, co napočítají filtry v následujících parametrech. Co z toho plyne, ukazuje vnořený zápis:</p>
+
+      <div class="code-block"><pre>
+EVALUATE
+CALCULATETABLE (
+    CALCULATETABLE (
+        Product,
+        ALL ( Product[Color] )
+    ),
+    Product[Color] = "Red"
+)
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Vnější filtr</strong>Nejdřív se uplatní <code>Product[Color] = "Red"</code>.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Vnitřní CALCULATETABLE</strong>Jeho filtr <code>ALL ( Product[Color] )</code> filtr na barvu zase odebere.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Až pak první parametr</strong>Tabulka Product se vyhodnotí v takto upraveném kontextu.</div></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Výsledkem jsou <strong>všechny produkty všech barev</strong>. Vnitřní <code>ALL</code> zrušil vnější filtr, protože se uplatnil později. Platí pravidlo: vnitřní CALCULATE(TABLE) má poslední slovo.</div></div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div>Pokud stačí jednoduchý filtr na sloupec, je filtrování přes <code>CALCULATETABLE</code> optimálnější než přes funkci <code>FILTER</code>.</div></div>
+    </div>
+
+    <!-- 3.8 -->
+    <div class="section" id="sec-filter" data-toc="FILTER v dotazu">
+      <div class="section-header"><div class="section-num">3.8</div><h2>FILTER</h2></div>
+      <p><code>FILTER</code> prochází tabulku řádek po řádku a ponechá řádky, pro které platí podmínka. Použijte ho tam, kde podmínka potřebuje kontext řádku, typicky když porovnáváte výsledek míry.</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Podmínka na sloupci</button>
+          <button class="tab-btn" type="button">Podmínka s mírou</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+EVALUATE
+FILTER (
+    Sales,
+    Sales[Unit Cost] &gt; 100
+)
+ORDER BY Sales[StoreKey] DESC
+</pre></div>
+          <p>Vrátí řádky prodejů s jednotkovými náklady nad 100, seřazené podle klíče prodejny sestupně.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+EVALUATE
+FILTER ( Product, [Sales Amount] &gt; 1000000 )
+
+EVALUATE
+FILTER (
+    Product,
+    CALCULATE ( SUM ( Sales[Quantity] ) ) &gt; 1000
+)
+</pre></div>
+          <p>V jednom dotazu jsou dva <code>EVALUATE</code>, takže dostanete dvě výsledné tabulky: produkty s tržbou nad milion a produkty s prodaným množstvím nad 1 000.</p>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Míra nebo <code>CALCULATE</code> uvnitř <code>FILTER</code> převede aktuální řádek na filtr (<strong>přechod kontextu</strong>). Proto se výsledek spočítá pro každý produkt zvlášť. Bez <code>CALCULATE</code> by <code>SUM ( Sales[Quantity] )</code> vrátil v každém řádku stejný celkový součet. Podrobně viz GOC644, <a href="kapitola_05_calculate.html#sec-prechod">kapitola 5.13</a>.</div></div>
+    </div>
+
+    <!-- 3.9 -->
+    <div class="section" id="sec-selectcolumns" data-toc="SELECTCOLUMNS a ADDCOLUMNS">
+      <div class="section-header"><div class="section-num">3.9</div><h2>SELECTCOLUMNS a ADDCOLUMNS</h2></div>
+      <p>Obě funkce zachovají <strong>počet řádků</strong> vstupní tabulky a nic neseskupují. Výraz se vyhodnotí pro každý řádek zvlášť. Liší se tím, co se stane s původními sloupci.</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>SELECTCOLUMNS</h4>
+          <div class="sub">projekce: jen sloupce, které vyjmenujete</div>
+          <ul>
+            <li>Obdoba seznamu sloupců za SELECT v SQL.</li>
+            <li>Sloupce můžete přejmenovat.</li>
+            <li>Původní sloupce, které neuvedete, ve výsledku nejsou.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>ADDCOLUMNS</h4>
+          <div class="sub">původní tabulka + nové sloupce</div>
+          <ul>
+            <li>Všechny původní sloupce zůstanou.</li>
+            <li>Přidá vypočtené sloupce, typicky s mírami.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>SELECTCOLUMNS</h3>
+      <p>Každý nový sloupec zapíšete jako dvojici <strong>název v uvozovkách + výraz</strong>:</p>
+
+      <div class="code-block"><pre>
+EVALUATE
+SELECTCOLUMNS (
+    'Product',
+    "Color", 'Product'[Color],
+    "ProductID", 'Product'[ProductKey]
+)
+</pre></div>
+      <p>Výsledek má dva sloupce, <code>Color</code> a <code>ProductID</code>, a tolik řádků, kolik je produktů.</p>
+
+      <p>Výrazem může být i hodnota z navázané tabulky nebo míra:</p>
+
+      <div class="code-block"><pre>
+EVALUATE
+SELECTCOLUMNS (
+    'Product',
+    -- kategorie z tabulky v relaci
+    "Category", RELATED ( 'Product Category'[Category] ),
+    "Color", 'Product'[Color],
+    "Name", 'Product'[Product Name],
+    "Sales Amount", [Sales Amount]
+)
+</pre></div>
+      <ul>
+        <li><code>RELATED</code> vezme hodnotu z tabulky na straně 1 relace. SELECTCOLUMNS prochází Product řádek po řádku, takže kontext řádku tu je.</li>
+        <li>Míra <code>[Sales Amount]</code> se díky přechodu kontextu spočítá pro každý produkt zvlášť.</li>
+      </ul>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Výraz není sloupec.</strong> Prostý odkaz na sloupec (<code>'Product'[Color]</code>) si drží vazbu na model, tzv. <em>data lineage</em>, a filtruje tak přes relace jako původní sloupec. Vypočtený výraz tuto vazbu ztrácí a je to jen nová hodnota.</div></div>
+
+      <h3>ADDCOLUMNS</h3>
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">S mírou</button>
+          <button class="tab-btn" type="button">Bez míry</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+EVALUATE
+ADDCOLUMNS (
+    'Product Category',
+    "Sales", [SalesQuantity]
+)
+</pre></div>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+EVALUATE
+ADDCOLUMNS (
+    'Product Category',
+    "Sales", CALCULATE (
+        SUM ( Sales[Quantity] )
+    )
+)
+</pre></div>
+        </div>
+      </div>
+      <p>Oba dotazy vrátí stejnou tabulku: všechny sloupce kategorií a navíc sloupec <code>Sales</code> s prodaným množstvím za každou kategorii (míra <code>[SalesQuantity]</code> je součet <code>Sales[Quantity]</code>).</p>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Každá míra obsahuje skryté <code>CALCULATE</code>, proto oba zápisy vrátí totéž. Samotné <code>SUM ( Sales[Quantity] )</code> bez <code>CALCULATE</code> by v každém řádku vrátilo celkový součet, protože kontext řádku sám nefiltruje.</div></div>
+
+      <p>Když nový sloupec počítá jen s hodnotami aktuálního řádku, <code>CALCULATE</code> nepotřebujete. Například cena v jiné měně:</p>
+      <div class="code-block" data-title="Cena přepočtená kurzem"><pre>
+EVALUATE
+ADDCOLUMNS (
+    'Product',
+    -- kurz jen pro ilustraci
+    "Price EUR", 'Product'[Unit Price] / 25
+)
+</pre></div>
+      <p>Výsledek má všechny sloupce produktů a navíc sloupec <code>Price EUR</code>. Výraz čte jen sloupce aktuálního řádku, takže kontext řádku stačí.</p>
+    </div>
+
+    <!-- 3.10 -->
+    <div class="section" id="sec-summarizecolumns" data-toc="SUMMARIZECOLUMNS">
+      <div class="section-header"><div class="section-num">3.10</div><h2>SUMMARIZECOLUMNS <span class="badge-adv">Pokročilé</span></h2></div>
+      <p class="lead"><code>SUMMARIZECOLUMNS</code> je GROUP BY v DAX. Seskupí data podle zadaných sloupců a ke každé skupině dopočítá výrazy.</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Jeden sloupec</button>
+          <button class="tab-btn" type="button">Sloupce ze dvou tabulek</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+EVALUATE
+SUMMARIZECOLUMNS (
+    'Product Category'[Category],
+    "Sales", SUM ( Sales[Quantity] )
+)
+</pre></div>
+          <p>Jeden řádek za každou kategorii s prodaným množstvím. Uvnitř SUMMARIZECOLUMNS stačí <code>SUM</code>: každá skupina tvoří vlastní kontext filtru.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+EVALUATE
+SUMMARIZECOLUMNS (
+    'Date'[Calendar Year],
+    Product[Color],
+    "Sales", [Sales Amount]
+)
+</pre></div>
+          <p>Řádek za každou kombinaci roku a barvy, ve které nějaký prodej je.</p>
+        </div>
+      </div>
+
+      <ul>
+        <li>Vynechá řádky, ve kterých <strong>všechny</strong> výrazy vrací prázdnou hodnotu (BLANK).</li>
+        <li>Nahrazuje kombinaci <code>SUMMARIZE</code> + <code>CROSSJOIN</code>: projde víc faktových tabulek najednou, má jednodušší zápis a je rychlejší.</li>
+        <li>Právě touto funkcí se do modelu dotazují vizuály Power BI.</li>
+      </ul>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Jak se totéž psalo dřív: SUMMARIZE + CROSSJOIN</div>
+        <div class="collapsible-body">
+          <p>Bez SUMMARIZECOLUMNS bylo potřeba vytvořit všechny kombinace roku a barvy, spočítat pro ně výraz a prázdné kombinace ručně odfiltrovat:</p>
+          <div class="code-block bad"><pre>
+EVALUATE
+FILTER (
+    SUMMARIZE (
+        CROSSJOIN (
+            VALUES ( 'Date'[Calendar Year] ),
+            VALUES ( 'Product'[Color] )
+        ),
+        'Date'[Calendar Year],
+        'Product'[Color],
+        "Sales Amount", SUMX ( Sales, Sales[Quantity] * Sales[Unit Price] )
+    ),
+    NOT ( ISBLANK ( [Sales Amount] ) )
+)
+</pre></div>
+          <div class="code-block good"><pre>
+EVALUATE
+SUMMARIZECOLUMNS (
+    'Date'[Calendar Year],
+    'Product'[Color],
+    "Sales Amount", SUMX ( Sales, Sales[Quantity] * Sales[Unit Price] )
+)
+</pre></div>
+          <p>Oba dotazy vrátí stejný výsledek, druhý je kratší a rychlejší.</p>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">SUMMARIZE a GROUPBY: kdy se hodí</div>
+        <div class="collapsible-body">
+          <p><code>SUMMARIZE</code> je dobrý na zjištění <strong>existujících kombinací</strong> hodnot, například „ukaž jen kategorie, které mají nějaký prodej“. Na seskupování s výpočtem se nehodí. Výpočetní sloupce přímo uvnitř SUMMARIZE nepřidávejte, k tomu slouží SUMMARIZECOLUMNS, případně ADDCOLUMNS kolem SUMMARIZE.</p>
+          <div class="code-block bad"><pre>
+EVALUATE
+SUMMARIZE (
+    Sales,
+    'Product Category'[Category],
+    "Sales", SUM ( Sales[Quantity] )
+)
+</pre></div>
+          <p><code>GROUPBY</code> se SUMMARIZE podobá, navíc ale umí pomocí <code>CURRENTGROUP</code> procházet řádky každé skupiny a seskupovat podle sloupců vzniklých výrazem. Příklad rozdělí ceny do pásem a sečte prodeje za každé pásmo:</p>
+          <div class="code-block"><pre>
+EVALUATE
+VAR SalesPriceLevels =
+    ADDCOLUMNS (
+        ALL ( Sales[Unit Price] ),
+        "Sales", [Sales Amount],
+        "Price Level",
+            SWITCH (
+                TRUE (),
+                Sales[Unit Price] &lt; 100, "LOW",
+                Sales[Unit Price] &lt; 1000, "MEDIUM",
+                "HIGH"
+            )
+    )
+RETURN
+    GROUPBY (
+        SalesPriceLevels,
+        [Price Level],
+        "Sales", SUMX ( CURRENTGROUP (), [Sales] )
+    )
+</pre></div>
+        </div>
+      </div>
+
+      <h3>Mezisoučty a další pomocné funkce</h3>
+      <p>Následující funkce se dají použít jen uvnitř <code>SUMMARIZECOLUMNS</code>:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Funkce</th><th>Co dělá</th></tr></thead>
+        <tbody>
+          <tr><td><code>ROLLUPADDISSUBTOTAL</code></td><td>Přidá řádky s mezisoučty a sloupec, který je označí (TRUE u mezisoučtu).</td></tr>
+          <tr><td><code>ROLLUPGROUP</code></td><td>Sloučí víc sloupců do jedné úrovně mezisoučtu.</td></tr>
+          <tr><td><code>IGNORE</code></td><td>Výraz se nepočítá do pravidla „prázdný řádek vynechat“.</td></tr>
+          <tr><td><code>NONVISUAL</code></td><td>Filtr omezí jen to, které skupiny ve výsledku budou, ale neovlivní hodnoty měr.</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="code-block" data-title="Mezisoučty za města ve Francii"><pre>
+EVALUATE
+SUMMARIZECOLUMNS (
+    Customer[Company Name],
+    ROLLUPADDISSUBTOTAL (
+        ROLLUPGROUP ( Customer[City] ),
+        "CityTotal"
+    ),
+    FILTER (
+        ALL ( Customer[Country] ),
+        Customer[Country] = "France"
+    ),
+    "Sales", [Sales Amount]
+)
+</pre></div>
+      <p>Výsledek obsahuje řádky za firmy a města a k nim řádky s mezisoučtem přes města. Sloupec <code>CityTotal</code> má u mezisoučtů hodnotu TRUE. Filtr na zemi omezí data jen na Francii.</p>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Od roku 2024 funguje SUMMARIZECOLUMNS plně i uvnitř měr. Pořadí řádků ve výsledku nezaručuje, v dotazu proto řaďte přes <code>ORDER BY</code>.</div></div>
+    </div>
+
+    <!-- 3.11 -->
+    <div class="section" id="sec-crossjoin" data-toc="CROSSJOIN a UNION">
+      <div class="section-header"><div class="section-num">3.11</div><h2>CROSSJOIN a UNION</h2></div>
+
+      <h3>CROSSJOIN</h3>
+      <p><code>CROSSJOIN</code> vytvoří kartézský součin: každý řádek první tabulky spojí s každým řádkem druhé.</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Všechny kombinace</button>
+          <button class="tab-btn" type="button">Jen kombinace s prodejem</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+-- všechny kombinace roku a barvy
+EVALUATE
+ADDCOLUMNS (
+    CROSSJOIN (
+        DISTINCT ( 'Date'[Calendar Year] ),
+        DISTINCT ( 'Product'[Color] )
+    ),
+    "Sales", [Sales Amount]
+)
+</pre></div>
+          <p>Výsledek obsahuje i kombinace bez prodeje, u nich je ve sloupci Sales prázdná hodnota.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+-- jen kombinace s prodejem
+EVALUATE
+FILTER (
+    ADDCOLUMNS (
+        CROSSJOIN (
+            DISTINCT ( 'Date'[Calendar Year] ),
+            DISTINCT ( 'Product'[Color] )
+        ),
+        "Sales", [Sales Amount]
+    ),
+    NOT ( ISBLANK ( [Sales] ) )
+)
+</pre></div>
+          <p><code>[Sales]</code> tu odkazuje na sloupec, který přidal ADDCOLUMNS, ne na míru.</p>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Tabulky vzniklé z tabulkových funkcí dědí vztahy ze sloupců, které používají. Sloupec <code>'Date'[Calendar Year]</code> si i po CROSSJOIN drží vazbu na tabulku Date, a proto míra počítá správně pro každý rok i barvu.</div></div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div>Totéž zvládne jednodušeji a rychleji <code>SUMMARIZECOLUMNS</code>, které prázdné kombinace vynechá samo (viz 3.10).</div></div>
+
+      <h3>UNION</h3>
+      <p><code>UNION</code> spojí řádky dvou nebo více tabulek pod sebe. Chová se jako <strong>UNION ALL</strong> v SQL, takže duplicitní řádky ponechá.</p>
+
+      <div class="code-block"><pre>
+EVALUATE
+VAR DatesWithSales =
+    SUMMARIZE ( Sales, 'Date'[Date] )
+VAR MondayDates =
+    CALCULATETABLE (
+        VALUES ( 'Date'[Date] ),
+        'Date'[Day of Week] = "Monday"
+    )
+RETURN
+    UNION ( DatesWithSales, MondayDates )
+</pre></div>
+      <p>Výsledkem jsou data, kdy se prodávalo, a pod nimi všechna pondělí. Pondělí, kdy se prodávalo, se tak ve výsledku objeví dvakrát.</p>
+      <ul>
+        <li>Sloupce mohou pocházet z různých zdrojů, musí jich ale být ve všech tabulkách stejný počet.</li>
+        <li>Názvy sloupců výsledku určuje první tabulka.</li>
+        <li>Datový typ sloupce se zvolí tak, aby pojal hodnoty ze všech vstupů.</li>
+      </ul>
+    </div>
+
+    <!-- 3.12 -->
+    <div class="section" id="sec-topn" data-toc="TOPN a GENERATE">
+      <div class="section-header"><div class="section-num">3.12</div><h2>TOPN a GENERATE <span class="badge-adv">Pokročilé</span></h2></div>
+
+      <h3>TOPN</h3>
+      <p><code>TOPN</code> vrátí prvních N řádků tabulky podle zadaného výrazu. Výchozí směr je sestupný, takže dostanete N nejvyšších hodnot.</p>
+
+      <div class="code-block" data-title="10 nejprodávanějších červených produktů"><pre>
+EVALUATE
+CALCULATETABLE (
+    TOPN (
+        10,
+        ADDCOLUMNS (
+            VALUES ( Product[Product Name] ),
+            "Sales", CALCULATE ( SUM ( Sales[Quantity] ) )
+        ),
+        [Sales]
+    ),
+    Product[Color] = "Red"
+)
+ORDER BY [Sales] DESC
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>ADDCOLUMNS</strong>Ke každému produktu spočítá prodané množství.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>TOPN</strong>Vybere 10 produktů s nejvyšší hodnotou Sales.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>CALCULATETABLE</strong>Celé to vyhodnotí jen pro červené produkty.</div></div>
+
+      <p>Třetí argument může být i obyčejný sloupec a čtvrtým argumentem určíte směr: <code>DESC</code> (výchozí) vybere nejvyšší hodnoty, <code>ASC</code> nejnižší.</p>
+      <div class="code-block" data-title="10 nejdražších produktů"><pre>
+EVALUATE
+TOPN (
+    10,
+    'Product',
+    'Product'[Unit Price], DESC
+)
+ORDER BY 'Product'[Unit Price] DESC
+</pre></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><code>TOPN</code> výsledek neřadí, jen vybírá řádky. Pořadí zajistí až <code>ORDER BY</code>. Když se na N-tém místě shoduje víc řádků, vrátí jich TOPN víc než N.</div></div>
+
+      <h3>GENERATE</h3>
+      <p><code>GENERATE</code> vezme každý řádek první tabulky, v jeho kontextu vyhodnotí druhou tabulku a výsledky spojí. Je to obdoba <strong>CROSS APPLY</strong> v SQL.</p>
+
+      <div class="code-block"><pre>
+EVALUATE
+GENERATE (
+    VALUES ( 'Product Category'[Category] ),
+    SELECTCOLUMNS (
+        RELATEDTABLE ( 'Product Subcategory' ),
+        "Subcategory", 'Product Subcategory'[Subcategory]
+    )
+)
+ORDER BY
+    [Category],
+    [Subcategory]
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>VALUES</strong>Seznam kategorií.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>RELATEDTABLE</strong>Pro aktuální kategorii vrátí její podkategorie.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Výsledek</strong>Dvojice kategorie – podkategorie, seřazené podle obou sloupců.</div></div>
+
+      <p>Kombinací GENERATE a TOPN získáte „top N v každé skupině“, například 3 nejprodávanější produkty v každé kategorii:</p>
+
+      <div class="code-block" data-title="TOP 3 produkty v každé kategorii"><pre>
+EVALUATE
+GENERATE (
+    VALUES ( 'Product Category'[Category] ),
+    CALCULATETABLE (
+        TOPN (
+            3,
+            ADDCOLUMNS (
+                VALUES ( Product[Product Name] ),
+                "Sales", CALCULATE ( SUM ( Sales[Quantity] ) )
+            ),
+            [Sales]
+        )
+    )
+)
+</pre></div>
+      <p><code>CALCULATETABLE</code> bez filtrů tu provede přechod kontextu: aktuální kategorie z prvního argumentu se stane filtrem, takže <code>VALUES ( Product[Product Name] )</code> vrátí jen produkty dané kategorie.</p>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div><code>GENERATEALL</code> ponechá i řádky první tabulky, pro které druhá tabulka nic nevrátí (obdoba <strong>OUTER APPLY</strong>). GENERATE je vynechá.</div></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Pokud druhá tabulka na řádku první nezávisí, například <code>GENERATE ( VALUES ( 'Product Category'[Category] ), VALUES ( 'Date'[Calendar Year] ) )</code>, vrátí GENERATE i GENERATEALL obyčejný kartézský součin. Na ten použijte rovnou <code>CROSSJOIN</code> (viz 3.11), zápis je jasnější.</div></div>
+    </div>
+
+    <!-- 3.13 -->
+    <div class="section" id="sec-tabulky-v-kodu" data-toc="ROW, { }, DATATABLE">
+      <div class="section-header"><div class="section-num">3.13</div><h2>Tabulky přímo v kódu: ROW, { } a DATATABLE</h2></div>
+      <p>Někdy potřebujete jen zobrazit pár čísel nebo si připravit malou pomocnou tabulku. K tomu slouží tři konstrukce.</p>
+
+      <h3>ROW</h3>
+      <p><code>ROW</code> vytvoří tabulku o jednom řádku. Názvy sloupců zadáte vy, hodnotami mohou být libovolné skalární výrazy. Hodí se k rychlému zobrazení několika hodnot, ve výpočtech se používá zřídka.</p>
+
+      <div class="code-block"><pre>
+EVALUATE
+ROW (
+    "Jan Sales",
+        CALCULATE (
+            SUM ( Sales[Quantity] ),
+            'Date'[Month] = "January"
+        ),
+    "Feb Sales",
+        CALCULATE (
+            SUM ( Sales[Quantity] ),
+            'Date'[Month] = "February"
+        )
+)
+</pre></div>
+      <p>Výsledek má 1 řádek a 2 sloupce, <code>Jan Sales</code> a <code>Feb Sales</code>.</p>
+
+      <h3>Konstruktor tabulky { }</h3>
+      <p>Funguje jako ROW, jen bez vlastních názvů sloupců. Sloupce se jmenují <code>Value</code>, případně <code>Value1</code>, <code>Value2</code> … Nejčastěji se používá k zobrazení výsledku míry.</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Zápis</th><th>Výsledek</th></tr></thead>
+        <tbody>
+          <tr><td><code>{ x }</code></td><td>1 řádek, 1 sloupec Value</td></tr>
+          <tr><td><code>{ x, y }</code></td><td>2 řádky, 1 sloupec Value</td></tr>
+          <tr><td><code>{ ( x, y ) }</code></td><td>1 řádek, sloupce Value1 a Value2</td></tr>
+          <tr><td><code>{ ( x, y ), ( z, w ) }</code></td><td>2 řádky, sloupce Value1 a Value2</td></tr>
+        </tbody>
+      </table></div>
+      <p>Čárka uvnitř složených závorek tedy odděluje <strong>řádky</strong>, kulaté závorky seskupují hodnoty jednoho řádku do <strong>sloupců</strong>.</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Výsledek míry</button>
+          <button class="tab-btn" type="button">Míra s filtrem</button>
+          <button class="tab-btn" type="button">Více řádků a sloupců</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+-- výsledek míry
+EVALUATE
+{ [Sales Amount] }
+</pre></div>
+          <p>Nejrychlejší způsob, jak ověřit hodnotu míry nad celým modelem.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+-- výsledek míry s filtrem
+EVALUATE
+CALCULATETABLE (
+    { [Sales Amount] },
+    'Date'[Year] = 2009
+)
+
+-- víc měr a víc filtrů
+EVALUATE
+CALCULATETABLE (
+    { [Sales Amount], [Margin], [Quantity] },
+    'Date'[Year] = 2009,
+    Product[Color] = "Red"
+)
+</pre></div>
+          <p>Druhý dotaz vrátí tři řádky v jednom sloupci Value, jednu hodnotu za každou míru.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+-- 1 řádek, 2 sloupce
+EVALUATE
+{
+    (
+        CALCULATE (
+            SUM ( Sales[Quantity] ),
+            'Date'[Month] = "January"
+        ),
+        CALCULATE (
+            SUM ( Sales[Quantity] ),
+            'Date'[Month] = "February"
+        )
+    )
+}
+
+-- 2 řádky, 3 sloupce
+EVALUATE
+{
+    ( [Sales Amount], [Margin], [Quantity] ),
+    ( [Sales Amount] * 2, [Margin], [Quantity] )
+}
+</pre></div>
+          <p>První dotaz vrátí totéž co příklad s ROW, jen se sloupci <code>Value1</code> a <code>Value2</code>. Pokud chcete výsledek s vlastními názvy, použijte <code>ROW</code>.</p>
+        </div>
+      </div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Pokud máte v Power BI oddělovače DAX nastavené podle českého místního nastavení, píšou se místo čárek středníky, např. <code>{ ( [Sales Amount]; [Quantity] ) }</code>.</div></div>
+
+      <h3>DATATABLE</h3>
+      <p><code>DATATABLE</code> vytvoří dočasnou tabulku přímo v kódu. Nejdřív vyjmenujete názvy a datové typy sloupců, potom řádky s hodnotami.</p>
+
+      <div class="code-block"><pre>
+EVALUATE
+DATATABLE (
+    "Price Range", STRING,
+    "Min Price", CURRENCY,
+    "Max Price", CURRENCY,
+    {
+        { "Low", 0, 10 },
+        { "Medium", 10, 100 },
+        { "High", 100, 9999999 }
+    }
+)
+</pre></div>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Price Range</th><th class="n">Min Price</th><th class="n">Max Price</th></tr></thead>
+        <tbody>
+          <tr><td>Low</td><td class="n">0</td><td class="n">10</td></tr>
+          <tr><td>Medium</td><td class="n">10</td><td class="n">100</td></tr>
+          <tr><td>High</td><td class="n">100</td><td class="n">9 999 999</td></tr>
+        </tbody>
+      </table></div>
+
+      <ul>
+        <li>Hodnoty mohou být jen konstanty, žádné výrazy.</li>
+        <li>Povolené typy: <code>STRING</code>, <code>INTEGER</code>, <code>DOUBLE</code>, <code>CURRENCY</code>, <code>DATETIME</code>, <code>BOOLEAN</code>.</li>
+      </ul>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Potřebujete-li v tabulce výrazy (třeba výsledky měr), použijte konstruktor <code>{ }</code>. Potřebujete-li pevné hodnoty s vlastními názvy a typy sloupců, použijte <code>DATATABLE</code>.</div></div>
+    </div>
+
+    <!-- 3.14 -->
+    <div class="section" id="sec-define" data-toc="DEFINE MEASURE">
+      <div class="section-header"><div class="section-num">3.14</div><h2>Míry v dotazu: DEFINE MEASURE</h2></div>
+      <p>Míry definované přímo v dotazu výrazně usnadní stavbu složitějších dotazů. Výpočet si pojmenujete, použijete ho na více místech a model přitom neměníte.</p>
+
+      <div class="code-block"><pre>
+DEFINE
+    MEASURE Sales[Subcategories] =
+        COUNTROWS (
+            RELATEDTABLE ( 'Product Subcategory' )
+        )
+    MEASURE Sales[Products] =
+        COUNTROWS (
+            RELATEDTABLE ( 'Product' )
+        )
+EVALUATE
+ADDCOLUMNS (
+    'Product Category',
+    "SubcategoriesNumber", [Subcategories],
+    "ProductsNumber", [Products]
+)
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>První míra</strong>Počet podkategorií v kategorii.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Druhá míra</strong>Počet produktů v kategorii.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Využití měr</strong>ADDCOLUMNS je spočítá pro každou kategorii. Díky přechodu kontextu vrátí <code>RELATEDTABLE</code> jen řádky navázané na aktuální kategorii.</div></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Míra definovaná se jménem existující míry ji <strong>přepíše, ale jen v dotazu</strong>, model se nezmění. Ostatní míry, které na původní míře závisí, ale dál počítají s její původní definicí. Aby převzaly novou verzi, musíte je v dotazu definovat také. Pomůže rychlý dotaz <em>Definovat se závislostmi a vyhodnotit</em> (<em>Define with references</em>), který do DEFINE vloží i závislé míry.</div></div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div>Definici existující míry nemusíte opisovat. Pravým tlačítkem na míru v panelu Data ji necháte vložit do dotazu (rychlý dotaz <em>Definovat a vyhodnotit</em>), upravíte ji a vyzkoušíte. Když jste spokojeni, uložíte ji zpět do modelu (viz 3.4).</div></div>
+    </div>
+
+
+    <!-- 3.15 -->
+    <div class="section" id="sec-strankovane" data-toc="Stránkované sestavy">
+      <div class="section-header"><div class="section-num">3.15</div><h2>Dotazy pro stránkované sestavy</h2></div>
+      <p class="lead"><strong>Stránkované sestavy</strong> (<em>paginated reports</em>, soubory .rdl ve formátu Reporting Services) mají pevné rozvržení stránek a slouží k tisku a exportu do PDF nebo Excelu. Data ze sémantického modelu Power BI načítají <strong>dotazem DAX</strong>: datová sada (dataset) sestavy je dotaz s <code>EVALUATE</code>. Zatímco interaktivní sestava si dotazy generuje sama, u stránkované sestavy dotaz píšete nebo skládáte vy.</p>
+
+      <h3>Připojení na model Power BI</h3>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Power BI Report Builder</strong>Stránkované sestavy navrhujete v bezplatné aplikaci Power BI Report Builder. Hotovou sestavu publikujete do pracovního prostoru ve službě Power BI.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Zdroj dat</strong>V panelu <em>Report Data</em> přidejte zdroj dat typu <em>Power BI Semantic Model</em> a vyberte publikovaný model.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Datová sada s dotazem</strong>Nad zdrojem vytvořte dataset a otevřete <em>Query Designer</em>. V režimu <em>Design</em> dotaz poskládáte přetahováním polí a filtrů. Tlačítkem <em>Design</em> se přepnete do režimu <em>Query</em>, kam vložíte vlastní dotaz <code>EVALUATE</code>, například odladěný v DAX Studiu.</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Pole datové sady</strong>Sloupce, které dotaz vrátí, se objeví jako pole datové sady a použijete je v tabulkách a grafech sestavy.</div></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Když dotaz v režimu <em>Query</em> ručně upravíte, nepřepínejte zpět do režimu <em>Design</em>. Ten by váš text přepsal vlastním dotazem.</div></div>
+
+      <h3>Parametry v dotazu</h3>
+      <p>Stránkovaná sestava může mít parametry, třeba kategorii nebo rozsah dat. V dotazu se na parametr odkazujete zápisem <code>@Nazev</code>. Report Builder pro každý takový parametr dotazu automaticky založí parametr datové sady a parametr sestavy se stejným názvem. Propojení najdete ve vlastnostech datové sady na kartě <em>Parameters</em>.</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">V Report Builderu</button>
+          <button class="tab-btn" type="button">Test v DAX Studiu</button>
+          <button class="tab-btn" type="button">Rozsah dat</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block" data-title="Dotaz s parametrem sestavy"><pre>
+EVALUATE
+SUMMARIZECOLUMNS (
+    Product[Product Name],
+    -- hodnotu dosadí parametr sestavy
+    TREATAS ( { @Category }, 'Product Category'[Category] ),
+    "Sales Amount", [Sales Amount]
+)
+ORDER BY Product[Product Name]
+</pre></div>
+          <p>Report Builder z dotazu pozná parametr <code>@Category</code> a vytvoří k němu parametr sestavy. Hodnotu, kterou uživatel vybere, dosadí do dotazu při každém spuštění.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block" data-title="Stejný dotaz s proměnnou"><pre>
+DEFINE
+    -- testovací hodnota místo parametru sestavy
+    VAR __Category = "Audio"
+EVALUATE
+SUMMARIZECOLUMNS (
+    Product[Product Name],
+    TREATAS ( { __Category }, 'Product Category'[Category] ),
+    "Sales Amount", [Sales Amount]
+)
+ORDER BY Product[Product Name]
+</pre></div>
+          <p>DAX nemá příkaz <code>DECLARE</code> jako SQL. Proměnnou pro test definujete v části <code>DEFINE VAR</code> a před vložením do Report Builderu ji nahradíte parametrem <code>@Category</code>. DAX Studio umí i dotaz přímo s <code>@Category</code>: při spuštění se na hodnotu parametru zeptá.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block" data-title="Prodeje za období od – do"><pre>
+EVALUATE
+SUMMARIZECOLUMNS (
+    'Date'[Date],
+    FILTER (
+        ALL ( 'Date'[Date] ),
+        'Date'[Date] &gt;= @FromDate
+            &amp;&amp; 'Date'[Date] &lt;= @ToDate
+    ),
+    "Sales Amount", [Sales Amount]
+)
+ORDER BY 'Date'[Date]
+</pre></div>
+          <p>Parametry <code>@FromDate</code> a <code>@ToDate</code> nastavte v sestavě na datový typ <em>Date/Time</em>. Uživatel pak data vybírá v kalendáři.</p>
+        </div>
+      </div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div><strong>Vícenásobný výběr.</strong> Parametr s více hodnotami, který vytvoříte v režimu <em>Design</em> (zaškrtnutím <em>Parameters</em> u filtru), Report Builder obslouží sám. V ručně psaném dotazu hodnoty spojte ve vlastnostech datové sady výrazem <code>=Join(Parameters!Category.Value, "|")</code> a v DAX je rozložte funkcí <code>PATHCONTAINS</code>, např. <code>FILTER ( ALL ( 'Product Category'[Category] ), PATHCONTAINS ( @Category, 'Product Category'[Category] ) )</code>.</div></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Dotaz běží přímo v enginu sémantického modelu, takže máte k dispozici všechny funkce DAX i míry modelu. Omezení plynou ze sestavy: datová sada je jedna plochá tabulka, proto v dotazu používejte jediný <code>EVALUATE</code>.</div></div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div>Sémantické modely se hodí na souhrnná data, ne na stahování velkého množství detailních řádků (Microsoft uvádí hranici kolem 10 000 řádků). Agregujte proto už v dotazu přes <code>SUMMARIZECOLUMNS</code> a míry nechte spočítat model, sestava pak jen zobrazuje.</div></div>
+    </div>
+
+    <!-- Ověření -->
+    <div class="section" id="sec-overeni" data-toc="Ověřte si">
+      <div class="section-header"><div class="section-num">✔</div><h2>Ověřte si</h2></div>
+
+      <div class="quiz">
+        <div class="quiz-q">1. Proč při měření výkonu dotazu nestačí čas v záložce Output a proč před měřením mazat mezipaměť?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Čas v Output zahrnuje i práci klienta (připojení, přenos a zobrazení výsledku). Čistý čas serveru ukáže Server Timings. Bez <em>Clear Cache</em> by dotaz mohl vzít výsledky z mezipaměti a vyšel by rychlejší, než ve skutečnosti je.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">2. Co vrátí dotaz <code>CALCULATETABLE ( CALCULATETABLE ( Product, ALL ( Product[Color] ) ), Product[Color] = "Red" )</code>?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Všechny produkty všech barev. Vnější filtr na červenou se uplatní první, vnitřní <code>ALL ( Product[Color] )</code> ho pak odebere a teprve potom se vyhodnotí tabulka Product.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">3. V <code>ADDCOLUMNS ( 'Product Category', "Sales", SUM ( Sales[Quantity] ) )</code> vyjde u všech kategorií stejné číslo. Proč a jak to opravit?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">ADDCOLUMNS vytváří jen kontext řádku a ten nefiltruje, takže SUM sečte celou tabulku Sales. Stačí obalit výraz do <code>CALCULATE</code> nebo použít míru, která CALCULATE obsahuje skrytě. Pak proběhne přechod kontextu a součet se spočítá za každou kategorii.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">4. Kolik řádků a sloupců vrátí <code>EVALUATE { ( [Sales Amount], [Quantity] ) }</code> a kolik <code>EVALUATE { [Sales Amount], [Quantity] }</code>?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">První vrátí 1 řádek se sloupci Value1 a Value2. Druhý vrátí 2 řádky v jednom sloupci Value.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">5. V dotazu předefinujete existující míru <code>[Sales Amount]</code>. Změní se tím výsledek míry <code>[Margin %]</code>, která na ní v modelu závisí?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Nezmění. Závislá míra dál používá původní definici. Musíte ji v DEFINE definovat také, nejsnáze přes rychlý dotaz se závislostmi. Model samotný se nezmění v žádném případě, dokud změnu výslovně neuložíte.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">6. Jak v dotazu stránkované sestavy odkážete na parametr sestavy a jak takový dotaz vyzkoušíte v DAX Studiu?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Parametr se v dotazu zapisuje jako <code>@Nazev</code>, Report Builder k němu sám založí parametr sestavy. V DAX Studiu buď dotaz spustíte přímo s <code>@Nazev</code> a hodnotu zadáte v dialogu, nebo parametr dočasně nahradíte proměnnou v <code>DEFINE VAR</code>. Příkaz <code>DECLARE</code> jako v SQL DAX nemá.</div>
+      </div>
+    </div>
+
+    <div class="collapsible">
+      <div class="collapsible-header">Kam dál – doporučené zdroje</div>
+      <div class="collapsible-body">
+        <ul>
+          <li><a href="https://learn.microsoft.com/dax/dax-queries" target="_blank" rel="noopener">Microsoft Learn: DAX queries</a> – struktura dotazu, DEFINE, EVALUATE, ORDER BY a START AT</li>
+          <li><a href="https://learn.microsoft.com/power-bi/transform-model/dax-query-view" target="_blank" rel="noopener">Microsoft Learn: DAX query view</a> – zobrazení dotazů DAX v Power BI Desktopu a rychlé dotazy</li>
+          <li><a href="https://learn.microsoft.com/dax/summarizecolumns-function-dax" target="_blank" rel="noopener">Microsoft Learn: SUMMARIZECOLUMNS</a> a <a href="https://dax.guide/summarizecolumns/" target="_blank" rel="noopener">dax.guide: SUMMARIZECOLUMNS</a></li>
+          <li><a href="https://dax.guide/topn/" target="_blank" rel="noopener">dax.guide: TOPN</a> – parametry a chování při shodných hodnotách</li>
+          <li><a href="https://www.sqlbi.com/articles/introducing-summarizecolumns/" target="_blank" rel="noopener">SQLBI: Introducing SUMMARIZECOLUMNS</a> – podrobný výklad nejpoužívanější dotazovací funkce</li>
+          <li><a href="https://daxstudio.org/" target="_blank" rel="noopener">DAX Studio</a> – stažení a dokumentace nástroje</li>
+          <li><a href="https://learn.microsoft.com/power-bi/paginated-reports/parameters/define-parameters-in-the-dax-query-designer-for-analysis-services" target="_blank" rel="noopener">Microsoft Learn: parametry v DAX query designeru</a> – parametry stránkované sestavy nad sémantickým modelem</li>
+          <li><a href="https://learn.microsoft.com/power-bi/guidance/report-paginated-data-retrieval" target="_blank" rel="noopener">Microsoft Learn: Data retrieval guidance for paginated reports</a> – kdy a jak načítat data ze sémantického modelu</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="summary">
+      <h3>Shrnutí</h3>
+      <ul>
+        <li>Každý vizuál posílá do modelu dotaz v DAX, který vrací tabulku. Psát a ladit je můžete v DAX Studiu nebo v DAX Query View.</li>
+        <li>Výkon měřte přes Server Timings s vyčištěnou mezipamětí a sledujte poměr času ve Formula a Storage Engine.</li>
+        <li>Dotaz tvoří volitelné <code>DEFINE</code>, povinné <code>EVALUATE</code> a volitelné <code>ORDER BY</code> / <code>START AT</code>. Pořadí výsledku zaručí jen ORDER BY.</li>
+        <li><code>CALCULATETABLE</code> filtruje tabulky jako CALCULATE, <code>FILTER</code> nasaďte tam, kde podmínka potřebuje kontext řádku.</li>
+        <li><code>SELECTCOLUMNS</code> a <code>ADDCOLUMNS</code> zachovají počet řádků, <code>SUMMARIZECOLUMNS</code> seskupuje a vynechá prázdné řádky.</li>
+        <li><code>TOPN</code> vybírá, ale neřadí. <code>GENERATE</code> vyhodnotí druhou tabulku pro každý řádek první.</li>
+        <li>Malé tabulky v kódu: <code>ROW</code> (s názvy), <code>{ }</code> (výrazy bez názvů), <code>DATATABLE</code> (konstanty s typy). <code>DEFINE MEASURE</code> mění míry jen pro dotaz.</li>
+        <li>Stránkovaná sestava načítá data dotazem DAX; parametry sestavy píšete jako <code>@Nazev</code>, pro test v DAX Studiu poslouží <code>DEFINE VAR</code>.</li>
+      </ul>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

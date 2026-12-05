@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Režimy připojení a výkon — GOC6441</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu kapitol, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">GOC6441 · Téma 6 / 7</div>
+      <h1>Režimy připojení a výkon</h1>
+      <div class="hero-subtitle">Import, DirectQuery, Direct Lake, Live Connection a složené modely. Volba režimu je architektonické rozhodnutí: určuje, kde leží data, kdo počítá a jak čerstvá čísla uživatel uvidí.</div>
+      <div class="hero-meta"><span>⏱ cca 75–90 minut</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>Po této kapitole budete umět</h3>
+      <ul>
+        <li>vysvětlit, kde leží data a kdo nese zátěž výpočtu v režimech Import, DirectQuery, Direct Lake a Live Connection,</li>
+        <li>zvážit výhody a nevýhody importu a DirectQuery a znát limity velikosti modelu,</li>
+        <li>zrychlit model v DirectQuery agregačními tabulkami, skládáním dotazů, indexy ve zdroji a úpravou sestavy,</li>
+        <li>připojit se živě k publikovanému sémantickému modelu a rozšířit ho o vlastní data (DirectQuery na sémantický model),</li>
+        <li>nastavit režim úložiště po tabulkách (Import, DirectQuery, Dual) a předejít slabým relacím,</li>
+        <li>použít hybridní tabulku s nejnovějšími daty v DirectQuery,</li>
+        <li>vybrat režim podle požadavků na výkon, aktuálnost dat a objem.</li>
+      </ul>
+    </div>
+
+    <!-- 6.1 -->
+    <div class="section" id="sec-prehled" data-toc="Přehled režimů">
+      <div class="section-header"><div class="section-num">6.1</div><h2>Přehled režimů: kde leží data</h2></div>
+      <p class="lead">Způsob napojení určuje, kde data leží a kdo nese zátěž výpočtu. Režimy dělíme na <strong>neživé</strong> (data se kopírují do modelu) a <strong>živé</strong> (dotaz jde do zdroje nebo do jiného modelu).</p>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 800 350" role="img" aria-labelledby="dg-g06-modes">
+          <title id="dg-g06-modes">Tok dat pro režimy Import, DirectQuery, Direct Lake a Live: zdroj, VertiPaq a vizuály. Import drží ve VertiPaq kopii dat, DirectQuery jen schéma, Direct Lake načítá sloupce z OneLake na vyžádání a Live posílá dotazy rovnou na hotový model</title>
+          <defs><marker id="dg-g06-modes-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <text class="t-head" x="10" y="49">Import</text>
+          <rect class="box" x="150" y="24.0" width="190" height="40" rx="4"/>
+          <text x="245" y="49" text-anchor="middle">Zdroj</text>
+          <rect class="box" x="690" y="24" width="100" height="40" rx="4"/>
+          <text x="740" y="49" text-anchor="middle">Vizuály</text>
+          <rect class="box-navy" x="395" y="24" width="240" height="40" rx="4"/>
+          <text class="t-head t-light" x="515" y="49" text-anchor="middle">VertiPaq – kopie dat</text>
+          <line class="line" x1="340" y1="44" x2="393" y2="44" marker-end="url(#dg-g06-modes-arr)"/>
+          <line class="line" x1="635" y1="44" x2="688" y2="44" marker-end="url(#dg-g06-modes-arr)"/>
+          <line class="line-dash" x1="10" y1="88" x2="790" y2="88"/>
+          <text class="t-head hl" x="10" y="135">DirectQuery</text>
+          <rect class="box" x="150" y="110.0" width="190" height="40" rx="4"/>
+          <text x="245" y="135" text-anchor="middle">Zdroj</text>
+          <rect class="box" x="690" y="110" width="100" height="40" rx="4"/>
+          <text x="740" y="135" text-anchor="middle">Vizuály</text>
+          <rect class="box-fact" x="395" y="110" width="240" height="40" rx="4"/>
+          <text class="t-head" x="515" y="135" text-anchor="middle">VertiPaq – jen schéma</text>
+          <line class="line" x1="340" y1="130" x2="393" y2="130" marker-end="url(#dg-g06-modes-arr)"/>
+          <line class="line" x1="635" y1="130" x2="688" y2="130" marker-end="url(#dg-g06-modes-arr)"/>
+          <line class="line-dash" x1="10" y1="174" x2="790" y2="174"/>
+          <text class="t-head" x="10" y="221">Direct Lake</text>
+          <rect class="box" x="150" y="196.0" width="190" height="40" rx="4"/>
+          <text x="245" y="221" text-anchor="middle">OneLake – Delta tabulky</text>
+          <rect class="box" x="690" y="196" width="100" height="40" rx="4"/>
+          <text x="740" y="221" text-anchor="middle">Vizuály</text>
+          <rect class="box-dim" x="395" y="196" width="240" height="40" rx="4"/>
+          <text class="t-head" x="515" y="221" text-anchor="middle">VertiPaq – sloupce na vyžádání</text>
+          <line class="line" x1="340" y1="216" x2="393" y2="216" marker-end="url(#dg-g06-modes-arr)"/>
+          <line class="line" x1="635" y1="216" x2="688" y2="216" marker-end="url(#dg-g06-modes-arr)"/>
+          <line class="line-dash" x1="10" y1="260" x2="790" y2="260"/>
+          <text class="t-head" x="10" y="307">Live</text>
+          <rect class="box" x="150" y="278.0" width="190" height="48" rx="4"/>
+          <text x="245" y="298" text-anchor="middle">Analysis Services /</text>
+          <text x="245" y="316" text-anchor="middle">sémantický model</text>
+          <rect class="box" x="690" y="282" width="100" height="40" rx="4"/>
+          <text x="740" y="307" text-anchor="middle">Vizuály</text>
+          <line class="line" x1="340" y1="302" x2="688" y2="302" marker-end="url(#dg-g06-modes-arr)"/>
+          <text class="t-small" x="515" y="292" text-anchor="middle">dotazy na hotový model</text>
+        </svg>
+        <figcaption>U Importu leží ve VertiPaq kopie dat, u DirectQuery jen schéma, Direct Lake načítá sloupce z OneLake na vyžádání a Live se ptá hotového modelu.</figcaption>
+      </figure>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Režim</th><th>Data</th><th>Co je ve VertiPaq</th><th>Vizuály se ptají</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Import</strong></td><td>zdroj → kopie v modelu</td><td>kopie dat</td><td>modelu</td></tr>
+          <tr><td><strong>DirectQuery</strong></td><td>zůstávají ve zdroji</td><td>jen schéma</td><td>zdroje (model dotaz přeloží)</td></tr>
+          <tr><td><strong>Direct Lake</strong></td><td>OneLake, tabulky Delta</td><td>sloupce načtené na vyžádání</td><td>modelu</td></tr>
+          <tr><td><strong>Live</strong></td><td>v Analysis Services / sémantickém modelu</td><td>nic, model je jinde</td><td>hotového modelu</td></tr>
+        </tbody>
+      </table></div>
+
+      <p>Režim není vlastnost celého souboru, ale <strong>každé tabulky</strong> (tzv. režim úložiště). Když model kombinuje tabulky s různými režimy, jde o <strong>složený model</strong> (6.7). Live Connection je výjimka: sestava se připojí k celému cizímu modelu a vlastní model nemá.</p>
+    </div>
+
+    <!-- 6.2 -->
+    <div class="section" id="sec-import" data-toc="Import">
+      <div class="section-header"><div class="section-num">6.2</div><h2>Import: data v modelu</h2></div>
+      <p><strong>Neživý a preferovaný režim.</strong> Data se zkopírují do VertiPaq a uloží v sémantickém modelu (v Desktopu v souboru .pbix). DAX se pak dotazuje do paměti modelu, ne do zdroje. Jak VertiPaq data komprimuje, viz <a href="goc6441_04_vertipaq.html">téma 4</a>.</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Výhody</h4>
+          <ul>
+            <li><strong>Výkon:</strong> data jsou v paměti, dotazy trvají milisekundy.</li>
+            <li><strong>Plná síla DAX:</strong> všechny funkce, počítané sloupce i tabulky, calculation groups.</li>
+            <li><strong>Transformace</strong> v Power Query bez omezení.</li>
+            <li><strong>Nezávislost na zdroji:</strong> sestava funguje, i když zdroj zrovna není dostupný.</li>
+            <li><strong>Komprese</strong> VertiPaq šetří paměť.</li>
+            <li><strong>Plánovaná aktualizace</strong> (denně, několikrát denně …).</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Nevýhody</h4>
+          <ul>
+            <li><strong>Snímek dat:</strong> když se zdroj změní, data v modelu jsou aktuální až po aktualizaci.</li>
+            <li><strong>Prodleva:</strong> mezi poslední aktualizací a skutečností je hodina, den, podle plánu.</li>
+            <li><strong>Velikost:</strong> model se musí vejít do paměti (limity níže).</li>
+            <li><strong>Doba aktualizace:</strong> velké modely se aktualizují dlouho (u miliard řádků i hodiny).</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>Kdy použít Import</h3>
+      <ul>
+        <li>historická analýza (tržby za minulé roky),</li>
+        <li>agregované přehledy (měsíční a čtvrtletní souhrny),</li>
+        <li>složité výpočty v DAX (časová inteligence, calculation groups, iterátory),</li>
+        <li>kdykoli denní nebo hodinová aktualizace stačí. To je většina sestav.</li>
+      </ul>
+
+      <h3>Dobré zvyky</h3>
+      <ul>
+        <li>Aktualizaci plánujte mimo pracovní dobu, kdy zdroj není vytížený.</li>
+        <li>U velkých faktových tabulek použijte <strong>přírůstkovou aktualizaci</strong> (<em>incremental refresh</em>): aktualizuje se jen poslední období (např. 30 dní), historie zůstává.</li>
+        <li>Filtrujte co nejdřív, ideálně ve zdroji: kroky v Power Query, které se přeloží do SQL (skládání dotazů), pošlou na server jen potřebná data.</li>
+        <li>Importujte jen sloupce, které sestava opravdu potřebuje.</li>
+      </ul>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Postup: import tabulek z SQL Serveru</div>
+        <div class="collapsible-body">
+          <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Získat data → SQL Server</strong>Na kartě Domů zvolte <em>Získat data</em> a ze seznamu zdrojů <em>Databáze SQL Serveru</em>.</div></div>
+          <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Server a databáze</strong>Vyplňte název serveru (případně s instancí, například <code>sqlsrv01\DWH</code>) a databázi. Databáze je nepovinná, bez ní uvidíte v dalším kroku všechny databáze na serveru.</div></div>
+          <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Režim připojení: Import, nebo DirectQuery</strong>Ve stejném dialogu zvolte režim. Pro většinu modelů nechte Import. Pole pro vlastní příkaz SQL v části <em>Upřesňující možnosti</em> nechte prázdné.</div></div>
+          <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Přihlášení</strong>Při prvním připojení vyberte způsob ověření (účet Windows, databázový účet nebo účet Microsoft). Desktop si ho pro daný server zapamatuje.</div></div>
+          <div class="step"><div class="step-num">5</div><div class="step-content"><strong>Navigátor: výběr tabulek</strong>Zaškrtněte tabulky nebo pohledy, které do modelu patří. Náhled vpravo ukáže prvních pár řádků.</div></div>
+          <div class="step"><div class="step-num">6</div><div class="step-content"><strong>Transformovat data</strong>Místo <em>Načíst</em> zvolte <em>Transformovat data</em>. Otevře se Editor Power Query, kde odeberete nepotřebné sloupce, nastavíte datové typy a tabulky přejmenujete.</div></div>
+          <div class="step"><div class="step-num">7</div><div class="step-content"><strong>Zavřít a použít</strong>Tlačítko na kartě Domů v Power Query načte data do modelu. Pak v zobrazení modelu zkontrolujte relace.</div></div>
+        </div>
+      </div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div><strong>Vybírejte tabulky a pohledy, ne vlastní dotaz SQL.</strong> Kroky, které pak přidáte v Power Query (filtr řádků, odebrání sloupců …), umí Power Query přeložit do SQL a poslat do zdroje. Tomu se říká <strong>skládání dotazů</strong> (<em>query folding</em>): server vrátí jen potřebná data a aktualizace je rychlá. Po vlastním dotazu SQL se další kroky do zdroje obvykle už neposílají a počítají se až na vašem počítači nebo na bráně. Potřebujete-li složitější logiku, požádejte o pohled (view) přímo v databázi.</div></div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Malá ruční tabulka: Zadat data</div>
+        <div class="collapsible-body">
+          <p>Malou tabulku (číselník, mapování) můžete zadat ručně, buď v Desktopu přes <strong>Domů → Zadat data</strong> (vytvořit tabulku), nebo v Power Query přes řádek vzorců. Je to také import. Tabulku zadanou dialogem můžete později upravit v Power Query v kroku Zdroj.</p>
+          <div class="code-block" data-lang="M" data-title="řádek vzorců v Power Query"><pre>
+= Table.FromRecords ( {
+    [Text = "Pavel",  Číslo = 100, Datum = Date.FromText ( "2000-01-01" )],
+    [Text = "Franta", Číslo = 200, Datum = Date.FromText ( "2001-01-01" )]
+} )
+</pre></div>
+          <p>Složené závorky <code>{ }</code> zapisují seznam a hranaté <code>[ ]</code> záznam (jeden řádek). Funkce <code>Table.FromRecords</code> ze seznamu záznamů udělá tabulku.</p>
+        </div>
+      </div>
+
+      <h3>Jak velký může importovaný model být</h3>
+      <p>V Desktopu je limitem paměť počítače. Po publikování rozhoduje licence a kapacita pracovního prostoru. Limit platí pro <strong>zkomprimovaná</strong> data v paměti, ne pro velikost zdrojové databáze:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Kde model ve službě leží</th><th>Limit na jeden model</th></tr></thead>
+        <tbody>
+          <tr><td>Pracovní prostor s licencí <strong>Pro</strong> (sdílená kapacita)</td><td>1 GB</td></tr>
+          <tr><td>Pracovní prostor <strong>Premium Per User</strong></td><td>až 100 GB</td></tr>
+          <tr><td>Kapacita <strong>Fabric</strong> (F) nebo <strong>Premium</strong> (P)</td><td>podle velikosti kapacity, například F64 / P1 až 25 GB, největší kapacity až 400 GB</td></tr>
+        </tbody>
+      </table></div>
+      <ul>
+        <li>Nad výchozí limit (a vždy nad 10 GB) model naroste jen se zapnutým <strong>formátem velkého sémantického modelu</strong> (<em>Large semantic model storage format</em>) v nastavení modelu nebo pracovního prostoru.</li>
+        <li>Soubor publikovaný z Desktopu smí mít nejvýš 10 GB. Větší model vznikne až aktualizací ve službě, například s přírůstkovou aktualizací.</li>
+        <li>Část paměti kapacity musí zůstat volná pro aktualizaci a dotazy, takže skutečně použitelná velikost je menší.</li>
+      </ul>
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Limity se mění s licencemi a cenovými plány. Údaje platí ke konci roku 2026, aktuální stav ověřte v článku <a href="https://learn.microsoft.com/fabric/enterprise/powerbi/service-premium-large-models" target="_blank" rel="noopener">Large semantic models</a> a v tabulce kapacit na <a href="https://learn.microsoft.com/fabric/enterprise/powerbi/service-premium-what-is#semantic-model-sku-limitation" target="_blank" rel="noopener">Microsoft Learn</a>.</div></div>
+    </div>
+
+    <!-- 6.3 -->
+    <div class="section" id="sec-directquery" data-toc="DirectQuery">
+      <div class="section-header"><div class="section-num">6.3</div><h2>DirectQuery: dotazy přímo do zdroje</h2></div>
+      <p><strong>Živý režim.</strong> Data zůstávají ve zdroji (SQL Server, Azure SQL, Fabric Warehouse, Databricks …). Model obsahuje jen schéma. Každý dotaz DAX z vizuálu se přeloží do jazyka zdroje, například do SQL, a pošle se na server. Výsledek se vrátí do vizuálu.</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Výhody</h4>
+          <ul>
+            <li><strong>Aktuální data:</strong> při otevření sestavy nebo kliknutí vidíte stav zdroje, bez čekání na aktualizaci.</li>
+            <li><strong>Objem:</strong> velikost modelu neomezuje paměť Power BI, data mohou mít miliardy řádků.</li>
+            <li><strong>Data neopouštějí zdroj:</strong> v modelu se neukládá jejich kopie (datová suverenita, právní požadavky).</li>
+            <li><strong>Zabezpečení:</strong> RLS definujete v modelu (role s filtry DAX) a Power BI filtry přeloží do podmínek <code>WHERE</code> v dotazu na zdroj. Případně lze použít jednotné přihlašování (SSO) a nechat platit zabezpečení samotného zdroje.</li>
+            <li><strong>Zdroje s vlastními mírami</strong>, například SAP Business Warehouse.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Nevýhody</h4>
+          <ul>
+            <li><strong>Výkon:</strong> závisí na zdroji a síti, sekundy místo milisekund.</li>
+            <li><strong>Interaktivita:</strong> každé kliknutí ve vizuálu nebo průřezu je nový dotaz na zdroj.</li>
+            <li><strong>Zátěž zdroje:</strong> zdroj musí zvládnout mnoho souběžných dotazů. S RLS posílá každý uživatel vlastní dotazy.</li>
+            <li><strong>Omezení modelu a DAX</strong> (viz níže).</li>
+            <li><strong>Konzistence:</strong> vizuály se ptají v trochu jiný okamžik. Když se data mezi dotazy změní, nemusí si navzájem odpovídat.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>Omezení, se kterými počítejte</h3>
+      <ul>
+        <li><strong>Limit milionu řádků</strong> pro data vrácená ze zdroje (i pro mezivýsledek). Agregace a výpočty, které proběhnou ve zdroji, se nepočítají. Kapacity Premium a Fabric mohou limit zvýšit.</li>
+        <li><strong>Časový limit:</strong> dotaz delší než 4 minuty ve službě skončí chybou. Microsoft doporučuje odezvu vizuálu do 5 sekund, nad 30 sekund je sestava prakticky nepoužitelná.</li>
+        <li><strong>Power Query:</strong> všechny kroky se musí složit do jednoho nativního dotazu. Příliš složitý dotaz skončí chybou a krok je potřeba odebrat nebo přepnout na Import.</li>
+        <li><strong>Modelování:</strong> automatické časové měřítko není k dispozici (datumová tabulka musí být ve zdroji nebo v Dual/Import), počítané sloupce jen s výrazy v rámci řádku stejné tabulky, počítané tabulky se vždy importují, nefungují funkce <code>PATH</code> pro hierarchie typu rodič–potomek, čas jen na sekundy.</li>
+        <li><strong>Míry</strong> smějí používat všechny funkce DAX, ale co se nedá přeložit do SQL, dopočítá Formula Engine nad daty vrácenými ze zdroje. To bývá pomalé a hrozí překročení limitu milionu řádků. Totéž platí pro medián, filtry podle míry, Top N a textové filtry „obsahuje“.</li>
+        <li><strong>Přepnutí režimu:</strong> tabulku lze přepnout z DirectQuery na Import (pokud se všechny kroky Power Query skládají), ale z Importu zpět na DirectQuery ne.</li>
+        <li><strong>Velká a malá písmena:</strong> engine Power BI je nerozlišuje. U zdroje, který je rozlišuje, sjednoťte velikost písmen už v dotazu, jinak jsou výsledky nedefinované.</li>
+      </ul>
+
+      <h3>Kdy použít DirectQuery</h3>
+      <ul>
+        <li>Data se mění tak často, že nestačí ani přírůstková aktualizace s nejčastějším plánem (Pro 8× denně, Premium a PPU 48× denně).</li>
+        <li>Objem nebo pravidla správy dat neumožňují data celá importovat.</li>
+        <li>Data nesmí opustit zdroj, nebo musí platit zabezpečení definované ve zdroji.</li>
+        <li>Zdroj je výkonný a stabilní (datový sklad, Azure SQL, Fabric Warehouse) a umí rychle odpovídat na agregační dotazy.</li>
+      </ul>
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Než zvolíte čisté DirectQuery, zvažte novější možnosti: <strong>hybridní tabulku</strong> (6.8), <strong>agregační tabulky</strong> (6.4) nebo ve Fabricu <strong>Direct Lake</strong> (6.5). Často dají aktuálnost i rychlost zároveň.</div></div>
+    </div>
+
+    <!-- 6.4 -->
+    <div class="section" id="sec-dq-optimalizace" data-toc="Zrychlení DirectQuery">
+      <div class="section-header"><div class="section-num">6.4</div><h2>Jak zrychlit DirectQuery</h2></div>
+      <p>V DirectQuery nese výkon hlavně zdroj. Optimalizovat je proto potřeba na třech místech: ve zdroji, v modelu a v sestavě.</p>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Agregační tabulky v modelu</div>
+        <div class="collapsible-body">
+          <p><strong>Problém:</strong> DirectQuery je pomalé, když dotazy čtou ze zdroje stovky milionů řádků, přestože vizuál ukazuje jen měsíční součty.</p>
+          <p><strong>Řešení:</strong> přidejte do modelu <strong>agregační tabulku</strong> (např. <code>Sales Agg</code> se součty po dni, zákazníkovi a podkategorii), nejlépe v režimu Import. V dialogu <strong>Spravovat agregace</strong> (pravým tlačítkem na tabulce) namapujte její sloupce na detailní tabulku. Detailní tabulka musí být v DirectQuery. Pak engine dotazy, které se dají zodpovědět z agregace, přesměruje na ni, a ostatní (např. podle konkrétního produktu) pošle do zdroje.</p>
+          <ul>
+            <li>Agregační tabulka se skryje, sestava i míry dál pracují s detailní tabulkou.</li>
+            <li>Dimenze nastavte na <strong>Dual</strong>, aby relace k agregaci i k detailu zůstaly silné (6.7).</li>
+            <li>Agregace by měla mít alespoň desetkrát méně řádků než detail, jinak se nevyplatí.</li>
+            <li>V kapacitě Premium nebo Fabric lze zapnout <strong>automatické agregace</strong>: Power BI je vytváří samo podle toho, na co se uživatelé ptají.</li>
+            <li>Import agregace a DirectQuery detail se musí aktualizovat ve stejném rytmu, jinak mohou vracet různá čísla.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Skládání dotazů v Power Query</div>
+        <div class="collapsible-body">
+          <p><strong>Princip:</strong> Power Query umí kroky (filtr, odebrání sloupců, seskupení) „složit“ do jednoho dotazu SQL, například do klauzule <code>WHERE</code>. V DirectQuery je to podmínka: krok, který se složit nedá (např. vlastní sloupec s funkcí, kterou zdroj nezná), skončí chybou. Volání uložených procedur a CTE se v DirectQuery skládat nedají.</p>
+          <p><strong>Tip:</strong> logiku, která se nedá složit, přesuňte do pohledu (view) v databázi. Filtrujte co nejblíž zdroji, ne až v DAX.</p>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Zdroj: indexy, pohledy, statistiky</div>
+        <div class="collapsible-body">
+          <ul>
+            <li>Indexy na sloupcích relací (ProductKey, CustomerKey, DateKey) a na často filtrovaných sloupcích (Region, Category). Pro velké faktové tabulky v SQL Serveru se hodí <strong>columnstore</strong> index.</li>
+            <li>Indexované (materializované) pohledy pro často opakované souhrny.</li>
+            <li>Aktuální statistiky, bez nich optimalizátor dotazů zdroje volí špatné plány.</li>
+            <li>Referenční integritu zajistěte ve zdroji. Pak můžete na relaci zapnout <strong>Předpokládat referenční integritu</strong>: Power BI použije <code>INNER JOIN</code> místo <code>OUTER JOIN</code> a dotazy jsou rychlejší.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Sestava: méně dotazů na zdroj</div>
+        <div class="collapsible-body">
+          <p>Obecné zásady pro výkon vizuálů platí v DirectQuery dvojnásob, protože každý dotaz jde přes síť do zdroje (viz <a href="kapitola_08_optimalizace.html#sec-vizualy-dotazy">GOC644, kapitola 8.3</a>):</p>
+          <ul>
+            <li>V <strong>Soubor → Možnosti → Aktuální soubor → Redukce dotazů</strong> (<em>Query reduction</em>) přidejte k průřezům a filtrům tlačítko <strong>Použít</strong> a případně vypněte křížové filtrování ve výchozím stavu.</li>
+            <li>Vypněte interakce mezi vizuály, které nikdo nepotřebuje.</li>
+            <li>Vypněte nepotřebné součty a mezisoučty, zvlášť u počtu jedinečných hodnot, každý z nich je další dotaz.</li>
+            <li>Opatrně s mediánem, filtry Top N a filtry podle míry: posílají dva dotazy nebo stahují detailní data.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Analyzátor výkonu ukazuje u DirectQuery zvlášť položku <strong>Přímý dotaz</strong> (<em>Direct query</em>), tedy čas strávený ve zdroji. Text dotazu SQL uvidíte v DAX Studiu v trasování serveru (<a href="goc6441_05_ladeni.html">téma 5</a>).</div></div>
+    </div>
+
+    <!-- 6.5 -->
+    <div class="section" id="sec-directlake" data-toc="Direct Lake">
+      <div class="section-header"><div class="section-num">6.5</div><h2>Direct Lake: Fabric bez importu</h2></div>
+      <p><strong>Jen ve Fabricu.</strong> Režim pro zdroje ve Fabricu: Lakehouse, Warehouse, SQL database … Spojuje výkon importu s aktuálností DirectQuery.</p>
+      <ul>
+        <li>Čte soubory Parquet z tabulek Delta přímo z OneLake, bez kopírování dat do modelu.</li>
+        <li>Používá engine VertiPaq jako Import, ale sloupce načte do paměti, až když je dotaz potřebuje.</li>
+        <li>Aktualizace mění jen metadata (tzv. <em>framing</em>, odkaz na aktuální verzi tabulek Delta) a trvá sekundy.</li>
+        <li>Výkon závisí na stavu tabulek Delta: příliš mnoho malých souborů nebo skupin řádků zpomaluje, tabulky je potřeba udržovat (optimalizovat).</li>
+      </ul>
+      <div class="table-wrap"><table>
+        <thead><tr><th></th><th>Direct Lake on OneLake</th><th>Direct Lake on SQL (endpoint)</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Zdroje</strong></td><td>jedna i více položek Fabricu</td><td>jedna položka Fabricu</td></tr>
+          <tr><td><strong>Přechod na DirectQuery</strong> (<em>fallback</em>)</td><td>nemá, při překročení limitů dotaz skončí chybou</td><td>při překročení limitů kapacity, u pohledů SQL nebo zabezpečení na SQL endpointu</td></tr>
+          <tr><td><strong>Složený model</strong> (přidání Import tabulek)</td><td>ano</td><td>ne</td></tr>
+          <tr><td><strong>Doporučení</strong></td><td>pro nové modely</td><td>starší varianta</td></tr>
+        </tbody>
+      </table></div>
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Direct Lake se rychle vyvíjí a limity (počet řádků a souborů na tabulku podle velikosti kapacity) se mění. Aktuální stav ověřte v článku <a href="https://learn.microsoft.com/fabric/fundamentals/direct-lake-overview" target="_blank" rel="noopener">Direct Lake overview</a> na Microsoft Learn.</div></div>
+    </div>
+
+    <!-- 6.6 -->
+    <div class="section" id="sec-live" data-toc="Live Connection">
+      <div class="section-header"><div class="section-num">6.6</div><h2>Live Connection: sestava nad hotovým modelem</h2></div>
+      <p><strong>Živý režim.</strong> Živé připojení (<em>Connect live</em>) znamená, že se sestava nepřipojuje ke zdrojovým datům, ale k <strong>publikovanému sémantickému modelu</strong> Power BI nebo k modelu v Analysis Services. K modelu ve službě se připojíte přes <strong>Získat data → Sémantické modely Power BI</strong>.</p>
+
+      <h3>K čemu se hodí</h3>
+      <ul>
+        <li><strong>Centrální model:</strong> organizace má jeden sdílený sémantický model (např. „Prodeje“) a všechny sestavy se k němu připojují.</li>
+        <li><strong>Konzistence:</strong> všichni vidí stejné míry se stejnou definicí, nevznikají kopie modelu s odlišnými výpočty.</li>
+        <li><strong>Zabezpečení na jednom místě:</strong> RLS je definované v centrálním modelu, ne v každé sestavě. Živé připojení vždy předává identitu uživatele, takže role platí.</li>
+        <li><strong>Dělba práce:</strong> tým datových modelářů udržuje model, autoři sestav jen vytvářejí sestavy a model nemění.</li>
+      </ul>
+
+      <h3>Co v živém připojení jde a co ne</h3>
+      <ul>
+        <li>Data ani model (relace, sloupce, míry modelu) neměníte.</li>
+        <li>Můžete vytvořit <strong>míry sestavy</strong>, které platí jen v této sestavě.</li>
+        <li>Výkon odpovídá zdrojovému modelu: Import model odpovídá rychle, model v DirectQuery pomaleji. Stejně tak aktuálnost dat určuje zdrojový model, ne sestava.</li>
+        <li>Chcete-li přidat vlastní tabulky (např. plán z Excelu), zvolte <strong>Provést změny tohoto modelu</strong> (<em>Make changes to this model</em>). Desktop přidá lokální model a živé připojení převede na <strong>DirectQuery na sémantický model</strong>. Vznikne složený model (6.7).</li>
+      </ul>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Co k tomu potřebujete.</strong> K sémantickému modelu musíte mít oprávnění <strong>Sestavení</strong> (<em>Build</em>), které dostanete od vlastníka modelu nebo rolí v pracovním prostoru. Sestavu pak sdílíte s licencí <strong>Pro</strong> nebo <strong>Premium Per User</strong>. Uživatel s bezplatnou licencí může sestavu postavit jen nad modelem v kapacitě Premium nebo Fabric F64 a vyšší a uloží ji jen do svého pracovního prostoru <em>Můj pracovní prostor</em>, sdílet ji nemůže.</div></div>
+    </div>
+
+    <!-- 6.7 -->
+    <div class="section" id="sec-slozene" data-toc="Složené modely">
+      <div class="section-header"><div class="section-num">6.7</div><h2>Složené modely a režim úložiště <span class="badge-adv">Pokročilé</span></h2></div>
+      <p><strong>Složený model</strong> (<em>composite model</em>) kombinuje v jednom modelu více způsobů napojení na data, tzv. <strong>skupin zdrojů</strong>:</p>
+      <ul>
+        <li>Import + DirectQuery,</li>
+        <li>DirectQuery + DirectQuery z různých zdrojů,</li>
+        <li>DirectQuery na sémantický model Power BI nebo Analysis Services + vlastní importovaná data,</li>
+        <li>Direct Lake on OneLake + Import.</li>
+      </ul>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Všechny importované tabulky jsou jedna skupina zdrojů</strong>Bez ohledu na to, odkud data skutečně pocházejí.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Mezi skupinami zdrojů jsou relace slabé</strong>Logiku propojení nejde poslat do jednoho zdroje, takže engine posílá víc dotazů. Například tabulka se součty pošle místo jednoho dotazu dva dotazy SQL, zvlášť pro každou součtovou úroveň.</div></div>
+
+      <h3>Režim úložiště</h3>
+      <p>Režim úložiště nastavíte <strong>pro každou tabulku zvlášť</strong> v zobrazení modelu, v podokně Vlastnosti → Upřesnit → Režim úložiště (<em>Storage mode</em>):</p>
+      <figure class="figure narrow">
+        <img src="img/s036.png" alt="Podokno Properties v Power BI Desktopu, sekce Advanced, rozbalovací seznam Storage mode s volbami Import, DirectQuery a Dual" loading="lazy" width="575" height="535">
+        <figcaption>Režim úložiště najdete v podokně Vlastnosti v části Upřesnit.</figcaption>
+      </figure>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Režim</th><th>Chování</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Import</strong></td><td>Ukládá data do mezipaměti. Změna na Import je nevratná.</td></tr>
+          <tr><td><strong>DirectQuery</strong></td><td>Posílá dotazy na zdroj v jeho jazyce, nic neukládá do mezipaměti.</td></tr>
+          <tr><td><strong>Dual</strong></td><td>Podle kontextu dotazu rozhodne, zda použije data z mezipaměti, nebo se zeptá zdroje. Cílem je lepší výkon. Duální tabulka má stejná omezení jako tabulka DirectQuery a aktualizuje se jako importovaná.</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Dual a slabé relace</h3>
+      <p>Relace je <strong>silná</strong> (<em>regular</em>), když engine může zaručit stranu 1. Jinak je <strong>slabá</strong> (<em>limited</em>) a v diagramu modelu ji poznáte podle závorek na koncích čáry. Slabá relace vzniká:</p>
+      <ul>
+        <li>u vazeb M:N,</li>
+        <li>u kombinace Import + DirectQuery, kde logiku propojení nelze odeslat do zdrojového systému,</li>
+        <li>u kombinace tabulek DirectQuery z různých zdrojů.</li>
+      </ul>
+      <figure class="figure">
+        <img src="img/s037.png" alt="Diagram modelu v Power BI Desktopu: relace mezi tabulkami customer a sales se závorkami na obou koncích čáry, zvýrazněnými červeně" loading="lazy" width="830" height="430">
+        <figcaption>Slabou relaci poznáte v diagramu modelu podle závorek u konců čáry (červeně zvýrazněné).</figcaption>
+      </figure>
+      <p>Slabá relace je pomalejší (skupiny z jedné strany se posílají do druhého zdroje jako vnořený dotaz) a chová se jinak: řádky bez protějšku nevytvoří prázdný řádek dimenze, ale z výsledku zmizí.</p>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Změna na Import nabídne Dual</strong>Když měníte tabulku v relaci na Import, Desktop nabídne propojeným tabulkám režim Dual, aby mezi DirectQuery a Importem nevznikla slabá relace a zůstal výkon.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Logika šíření 1:N</strong>Dual je na straně 1 (dimenze), Import nebo DirectQuery na straně N (fakta).</div></div>
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Dimenze v režimu Dual se umí spojit s importovanou i s DirectQuery faktovou tabulkou ze stejného zdroje, a relace tak zůstane silná. Proto ve složeném modelu s DirectQuery fakty dávejte dimenzím <strong>Dual</strong>, ne Import.</div></div>
+
+      <h3>Příklady složených modelů</h3>
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Historie + aktuální data</button>
+          <button class="tab-btn" type="button">Souhrn + detail</button>
+          <button class="tab-btn" type="button">Centrální model + vlastní data</button>
+        </div>
+        <div class="tab-panel">
+          <h4>Historická data (Import) + aktuální transakce (DirectQuery)</h4>
+          <ul>
+            <li><strong>FactSales_Historical:</strong> Import (uzavřená období),</li>
+            <li><strong>FactSales_Current:</strong> DirectQuery (posledních 30 dní),</li>
+            <li><strong>DimProduct, DimCustomer, DimDate:</strong> Dual.</li>
+          </ul>
+          <p>Výsledek: historie je rychlá (v paměti), čerstvá data jsou aktuální. Nevýhodou jsou dvě faktové tabulky a míry, které je sčítají. Elegantněji totéž řeší jedna <strong>hybridní tabulka</strong> (6.8).</p>
+        </div>
+        <div class="tab-panel">
+          <h4>Souhrn (Import) + podrobnosti (DirectQuery)</h4>
+          <ul>
+            <li><strong>Sales Agg:</strong> Import (součty po měsících a kategoriích), skrytá a namapovaná jako agregace,</li>
+            <li><strong>Sales:</strong> DirectQuery (detail transakcí).</li>
+          </ul>
+          <p>Uživatel vidí souhrny okamžitě. Až když přejde na detail (rozbalení, přechod na stránku podrobností), dotaz jde do zdroje (6.4).</p>
+        </div>
+        <div class="tab-panel">
+          <h4>Sémantický model organizace + plán z Excelu</h4>
+          <ul>
+            <li><strong>Centrální model „Prodeje“:</strong> DirectQuery na sémantický model Power BI,</li>
+            <li><strong>Plán:</strong> Import z Excelu, relace na dimenze centrálního modelu (datum, pobočka).</li>
+          </ul>
+          <p>Autor sestavy rozšíří model, který spravuje jiný tým, aniž by ho kopíroval. Omezení viz níže.</p>
+        </div>
+      </div>
+
+      <h3>DirectQuery na sémantický model Power BI</h3>
+      <ul>
+        <li>V tenantu musí být povolené <em>DirectQuery connections to Power BI semantic models</em> a koncový bod XMLA. Model nesmí ležet v pracovním prostoru <em>Můj pracovní prostor</em>.</li>
+        <li>Modely tvoří <strong>řetěz</strong> (<em>chaining</em>): model nad modelem nad modelem. Řetěz smí mít nejvýš tři články.</li>
+        <li>RLS platí ve zdroji, kde je definované. Na tabulky ze vzdáleného modelu nelze definovat RLS a lokální RLS je nefiltruje.</li>
+        <li>Relace mezi lokálními a vzdálenými tabulkami jsou slabé. Spojovací sloupce by měly mít nízkou kardinalitu (ideálně do 50 000 hodnot).</li>
+        <li>Calculation groups ve vzdáleném modelu mohou vracet nečekané výsledky.</li>
+      </ul>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Zabezpečení u importu řídíte v modelu, u DirectQuery buď v modelu (RLS přeložené do SQL), nebo ve zdroji (SSO). Ve složeném modelu se data mohou přesouvat mezi zdroji (filtr z jednoho zdroje se pošle jako součást dotazu do druhého). Viz <a href="kapitola_09_zabezpeceni.html">GOC644, kapitola 9</a>.</div></div>
+    </div>
+
+    <!-- 6.8 -->
+    <div class="section" id="sec-hybrid" data-toc="Hybridní tabulky">
+      <div class="section-header"><div class="section-num">6.8</div><h2>Hybridní tabulky <span class="badge-adv">Pokročilé</span></h2></div>
+      <p><strong>Hybridní tabulka</strong> má víc oddílů (<em>partitions</em>) s různými režimy. Starší historické oddíly jsou <strong>Import</strong> (výkon, data v paměti), nejnovější oddíl je <strong>DirectQuery</strong> a vrací vše, co ve zdroji přibylo po poslední aktualizaci. Výsledkem je jedna tabulka s rychlou analýzou historie a zároveň s aktuálními daty bez čekání na aktualizaci.</p>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 800 170" role="img" aria-labelledby="dg-g06-hybrid">
+          <title id="dg-g06-hybrid">Hybridní tabulka Sales rozdělená na oddíly: roky 2022 až 2025 a měsíce roku 2026 jako archiv v režimu Import, dny aktualizačního období v režimu Import a poslední oddíl v DirectQuery s daty po poslední aktualizaci</title>
+          <text class="t-head" x="10" y="24">Tabulka Sales – oddíly podle data</text>
+          <rect class="box-navy" x="10" y="44" width="300" height="48" rx="4"/>
+          <text class="t-head t-light" x="160" y="73" text-anchor="middle">roky 2022 – 2025 (Import)</text>
+          <rect class="box-navy" x="320" y="44" width="200" height="48" rx="4"/>
+          <text class="t-head t-light" x="420" y="73" text-anchor="middle">měsíce 2026 (Import)</text>
+          <rect class="box-dim" x="530" y="44" width="120" height="48" rx="4"/>
+          <text class="t-head" x="590" y="73" text-anchor="middle">poslední dny</text>
+          <rect class="box-fact" x="660" y="44" width="130" height="48" rx="4"/>
+          <text class="t-head hl" x="725" y="73" text-anchor="middle">DirectQuery</text>
+          <text class="t-small" x="265" y="116" text-anchor="middle">archiv: při aktualizaci se nemění</text>
+          <text class="t-small" x="590" y="116" text-anchor="middle">aktualizační období</text>
+          <text class="t-small" x="725" y="116" text-anchor="middle">po poslední aktualizaci</text>
+          <line class="line-dash" x1="10" y1="140" x2="790" y2="140"/>
+          <text class="t-small" x="10" y="160">starší data</text>
+          <text class="t-small" x="790" y="160" text-anchor="end">nejnovější data</text>
+        </svg>
+        <figcaption>Hybridní tabulka: historie a aktualizační období v Importu, data po poslední aktualizaci v DirectQuery.</figcaption>
+      </figure>
+
+      <h3>Jak hybridní tabulku vytvořit</h3>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Parametry RangeStart a RangeEnd</strong>V Power Query vytvořte parametry typu datum a čas a filtrujte jimi faktovou tabulku (filtr se musí skládat do zdroje).</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Zásady přírůstkové aktualizace</strong>Pravým tlačítkem na tabulce zvolte <em>Přírůstková aktualizace</em>, nastavte archivní období (např. 5 let) a aktualizační období (např. 3 dny).</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Získat nejnovější data v reálném čase</strong>Zaškrtněte volbu <em>Get the latest data in real time with DirectQuery (Premium only)</em>. Desktop připomene přepnout související dimenze na Dual.</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Publikovat a aktualizovat</strong>Oddíly vzniknou až ve službě při první aktualizaci. Pracovní prostor musí být v kapacitě Premium, Fabric nebo Premium Per User.</div></div>
+
+      <ul>
+        <li>Dimenze propojené s hybridní tabulkou nastavte na <strong>Dual</strong>, jinak jsou relace slabé a dotazy pomalé.</li>
+        <li>Hybridní tabulky nepodporují uživatelské agregace.</li>
+        <li>Vizuály mohou mít výsledky v mezipaměti. Nejnovější data uvidíte po obnovení stránky nebo s automatickým obnovováním stránky.</li>
+      </ul>
+    </div>
+
+    <!-- 6.9 -->
+    <div class="section" id="sec-rozhodovani" data-toc="Kdy co zvolit">
+      <div class="section-header"><div class="section-num">6.9</div><h2>Kdy co zvolit</h2></div>
+      <h3>Rozhodovací matice</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Kritérium</th><th>Import</th><th>DirectQuery</th><th>Direct Lake</th><th>Live Connection</th><th>Složený model</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Velikost dat</strong></td><td>podle kapacity: 1 GB (Pro), 100 GB (PPU), až 400 GB (Fabric/Premium)</td><td>bez limitu modelu, výsledek dotazu max. 1 mil. řádků</td><td>podle limitů kapacity Fabric</td><td>určuje zdrojový model</td><td>podle režimu tabulek</td></tr>
+          <tr><td><strong>Aktuálnost</strong></td><td>po aktualizaci</td><td>vždy aktuální</td><td>téměř aktuální (aktualizace trvá sekundy)</td><td>jako zdrojový model</td><td>částečně (DirectQuery tabulky)</td></tr>
+          <tr><td><strong>Výkon</strong></td><td>velmi dobrý (ms)</td><td>závisí na zdroji (s)</td><td>blízký Importu</td><td>jako zdrojový model</td><td>podle toho, které tabulky dotaz potřebuje</td></tr>
+          <tr><td><strong>DAX a modelování</strong></td><td>bez omezení</td><td>omezené (počítané sloupce, PATH, časové měřítko)</td><td>téměř bez omezení</td><td>jen míry sestavy, model ke čtení</td><td>omezení platí po tabulkách</td></tr>
+          <tr><td><strong>Aktualizace</strong></td><td>potřeba (minuty až hodiny)</td><td>není potřeba</td><td>jen metadata (sekundy)</td><td>řeší zdrojový model</td><td>jen importované a duální tabulky</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Příklady</h3>
+      <div class="collapsible">
+        <div class="collapsible-header">Sestava historických tržeb → Import</div>
+        <div class="collapsible-body">
+          <ul>
+            <li>Data se zpětně nemění, denní aktualizace stačí.</li>
+            <li>Složité výpočty v DAX (YTD, meziroční srovnání, podíly).</li>
+            <li>Rychlost odezvy je pro uživatele klíčová.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="collapsible">
+        <div class="collapsible-header">Provozní dashboard s daty po minutách → DirectQuery (nebo hybridní tabulka)</div>
+        <div class="collapsible-body">
+          <ul>
+            <li>Aktuálnost je kritická, data se mění v řádu minut.</li>
+            <li>Jednoduché metriky (součet, počet, průměr), málo vizuálů na stránce.</li>
+            <li>Výkonný zdroj (Azure SQL, Fabric Warehouse) s indexy.</li>
+            <li>Potřebujete-li i historii, zvažte hybridní tabulku: historie z Importu, dnešek z DirectQuery.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="collapsible">
+        <div class="collapsible-header">Sestava pro více zákazníků (tenantů) s RLS → složený model</div>
+        <div class="collapsible-body">
+          <ul>
+            <li>Každý zákazník vidí jen svá data (RLS v modelu).</li>
+            <li>Dimenze (produkty, zákazníci, datum) v režimu Dual, faktová tabulka v DirectQuery.</li>
+            <li>Power BI přeloží filtry rolí do podmínek <code>WHERE</code>, filtruje se ve zdroji, ale definice rolí zůstává v modelu.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="collapsible">
+        <div class="collapsible-header">Data už leží ve Fabric Lakehouse → Direct Lake</div>
+        <div class="collapsible-body">
+          <ul>
+            <li>Velké tabulky Delta, které by se dlouho importovaly.</li>
+            <li>Data se aktualizují v Lakehouse (notebook, pipeline) a model je hned vidí.</li>
+            <li>Pro nové modely použijte Direct Lake on OneLake.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="collapsible">
+        <div class="collapsible-header">Firemní sestavy nad jedním modelem → Live Connection</div>
+        <div class="collapsible-body">
+          <ul>
+            <li>Model spravuje centrální tým, autoři sestav ho jen používají.</li>
+            <li>Jednotné definice měr a RLS na jednom místě.</li>
+            <li>Vlastní data k modelu přidáte přes DirectQuery na sémantický model.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>Praktická doporučení</h3>
+      <ul>
+        <li><strong>Výchozí volba je Import.</strong> Jiný režim volte, jen když Import nestačí (aktuálnost, objem, pravidla).</li>
+        <li><strong>Dimenze:</strong> v čistém Importu Import, vedle DirectQuery nebo hybridních faktů <strong>Dual</strong>.</li>
+        <li><strong>Faktové tabulky:</strong> stovky milionů řádků se po kompresi do Importu obvykle vejdou (s přírůstkovou aktualizací). Miliardy řádků nebo potřeba aktuálnosti → DirectQuery s agregacemi, hybridní tabulka nebo Direct Lake.</li>
+      </ul>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div><strong>Zlaté pravidlo:</strong> Import = rychlost, DirectQuery = aktuálnost. Složený model, hybridní tabulka a Direct Lake se snaží dát obojí, za cenu složitějšího návrhu. Volte podle toho, co vaši uživatelé potřebují víc.</div></div>
+    </div>
+
+    <!-- Ověření -->
+    <div class="section" id="sec-overeni" data-toc="Ověřte si">
+      <div class="section-header"><div class="section-num">✔</div><h2>Ověřte si</h2></div>
+
+      <div class="quiz">
+        <div class="quiz-q">1. Model v DirectQuery vrací ve vizuálu chybu, že výsledek dotazu do externího zdroje překročil 1 000 000 řádků. Přitom vizuál ukazuje jen 50 řádků. Jak je to možné?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Limit platí i pro mezivýsledky. Když míra obsahuje logiku, kterou nejde přeložit do SQL (nebo medián, filtr Top N, filtr podle míry), Power BI si stáhne detailní data a dopočítá je ve Formula Engine. Řešením je přepsat míru, předpočítat hodnotu ve zdroji nebo přidat agregační tabulku.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">2. Fakta máte v DirectQuery a dimenzi Datum chcete mít v paměti. Jaký režim jí dát a proč ne Import?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Dual. Import dimenze a DirectQuery fakta jsou různé skupiny zdrojů, relace mezi nimi je slabá a dotazy jsou pomalé. Dimenze v Dual se spojí s fakty přímo ve zdroji (relace zůstane silná) a pro dotazy jen nad dimenzí (např. seznam v průřezu) použije mezipaměť.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">3. Autor sestavy je živě připojený k centrálnímu sémantickému modelu a chce přidat tabulku s plánem z Excelu. Co se stane, když zvolí „Provést změny tohoto modelu“?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Desktop vytvoří lokální model, živé připojení převede na DirectQuery na sémantický model a z tabulek centrálního modelu jsou tabulky v DirectQuery. Plán z Excelu se naimportuje. Vznikne složený model, který se při publikování uloží jako nový sémantický model. RLS z centrálního modelu dál platí ve zdroji, na vzdálené tabulky ale vlastní RLS nadefinovat nejde.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">4. Proč u agregační tabulky musí být detailní tabulka v DirectQuery a k čemu je dobré nastavit dimenze na Dual?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Agregace má smysl jako zkratka před drahým dotazem do zdroje: co se dá zodpovědět ze souhrnu v paměti, nemusí do zdroje. Detailní tabulka v Importu by v paměti už byla. Dimenze v Dual vytvoří silné relace k Import agregaci i k DirectQuery detailu, což je podmínka, aby engine agregaci podle relací použil.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">5. Čím se liší Direct Lake on OneLake od Direct Lake on SQL, když dotaz překročí limity kapacity?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Direct Lake on SQL přejde na DirectQuery přes SQL endpoint (fallback): dotaz projde, ale pomaleji. Direct Lake on OneLake fallback nemá, dotaz skončí chybou. Tabulky Delta je proto potřeba udržovat v limitech kapacity (optimalizace souborů, skupin řádků).</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">6. Firma chce sestavu objednávek, kde jsou dnešní objednávky vidět hned, ale analýza za pět let musí být rychlá. Co navrhnete?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Hybridní tabulku: přírůstková aktualizace s archivem 5 let a volbou získávat nejnovější data v reálném čase přes DirectQuery. Historie je v Importu, data po poslední aktualizaci jdou ze zdroje. Dimenze nastavte na Dual. Potřeba je kapacita Premium, Fabric nebo PPU.</div>
+      </div>
+    </div>
+
+    <div class="collapsible">
+      <div class="collapsible-header">Kam dál – doporučené zdroje</div>
+      <div class="collapsible-body">
+        <ul>
+          <li><a href="https://learn.microsoft.com/power-bi/connect-data/desktop-directquery-about" target="_blank" rel="noopener">DirectQuery v Power BI</a> (Microsoft Learn)</li>
+          <li><a href="https://learn.microsoft.com/power-bi/guidance/directquery-model-guidance" target="_blank" rel="noopener">Pokyny pro modely DirectQuery</a> (Microsoft Learn)</li>
+          <li><a href="https://learn.microsoft.com/power-bi/transform-model/desktop-composite-models" target="_blank" rel="noopener">Složené modely v Power BI</a> a <a href="https://learn.microsoft.com/power-bi/guidance/composite-model-guidance" target="_blank" rel="noopener">pokyny pro složené modely</a> (Microsoft Learn)</li>
+          <li><a href="https://learn.microsoft.com/power-bi/transform-model/aggregations-advanced" target="_blank" rel="noopener">Uživatelské agregace</a> (Microsoft Learn)</li>
+          <li><a href="https://learn.microsoft.com/power-bi/connect-data/incremental-refresh-overview" target="_blank" rel="noopener">Přírůstková aktualizace a data v reálném čase</a> (Microsoft Learn)</li>
+          <li><a href="https://learn.microsoft.com/fabric/fundamentals/direct-lake-overview" target="_blank" rel="noopener">Direct Lake</a> (Microsoft Learn)</li>
+          <li><a href="https://learn.microsoft.com/power-query/query-folding-basics" target="_blank" rel="noopener">Skládání dotazů v Power Query</a> (Microsoft Learn)</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="summary">
+      <h3>Shrnutí</h3>
+      <ul>
+        <li>Import je výchozí a nejrychlejší režim: data jsou ve VertiPaq, DAX bez omezení, cenou je prodleva do další aktualizace a limit velikosti podle kapacity.</li>
+        <li>DirectQuery nechává data ve zdroji a vždy ukazuje aktuální stav. Výkon nese zdroj, platí limit milionu řádků a omezení modelu.</li>
+        <li>DirectQuery zrychlíte agregačními tabulkami, skládáním dotazů, indexy ve zdroji, předpokladem referenční integrity a sestavou s menším počtem dotazů.</li>
+        <li>Direct Lake čte tabulky Delta z OneLake enginem VertiPaq bez importu. Pro nové modely použijte Direct Lake on OneLake (bez fallbacku, umí složený model).</li>
+        <li>Live Connection připojí sestavu k hotovému sémantickému modelu (potřebuje oprávnění Sestavení). Vlastní data přidáte přes DirectQuery na sémantický model.</li>
+        <li>Režim úložiště se nastavuje po tabulkách. Ve složeném modelu dávejte dimenzím Dual, aby relace k DirectQuery faktům zůstaly silné.</li>
+        <li>Hybridní tabulka spojí historii v Importu s nejnovějšími daty v DirectQuery v jedné tabulce.</li>
+      </ul>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

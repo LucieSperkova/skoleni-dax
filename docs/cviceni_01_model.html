@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Datový model — Cvičení</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu cvičení, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">Cvičení 1 / 7 · ke kapitole 2</div>
+      <h1>Datový model z AdventureWorks DW</h1>
+      <div class="hero-subtitle">Načtete data z SQL Serveru, upravíte je v Power Query, propojíte tabulky relacemi a model zkontrolujete. Na tomto modelu stavějí všechna další cvičení.</div>
+      <div class="hero-meta"><span>⏱ cca 30–45 minut</span><span>🗄️ AdventureWorksDW2019</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>V tomto cvičení</h3>
+      <ul>
+        <li>se připojíte k SQL Serveru a načtete sedm tabulek AdventureWorks DW,</li>
+        <li>v Power Query ponecháte jen potřebné sloupce a ověříte skládání dotazů,</li>
+        <li>vytvoříte a zkontrolujete relace včetně neaktivních relací k datu,</li>
+        <li>připravíte datumovou tabulku a hierarchie,</li>
+        <li>model ověříte podle kontrolního seznamu z <a href="kapitola_02_model.html#sec-zvyky">kapitoly 2.8</a>.</li>
+      </ul>
+    </div>
+
+    <div class="callout info"><div class="callout-icon">ℹ️</div><div><strong>Co budete potřebovat:</strong> Power BI Desktop a přístup k SQL Serveru s databází <code>AdventureWorksDW2019</code>. Název serveru vám řekne lektor. Všechna cvičení navazují: pracujete stále v jednom souboru <code>GOC644_cviceni.pbix</code>, který na konci tohoto cvičení uložíte.</div></div>
+
+    <!-- 1 -->
+    <div class="section" id="sec-pripojeni" data-toc="Připojení a výběr tabulek">
+      <div class="section-header"><div class="section-num">1</div><h2>Připojení a výběr tabulek</h2></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Získat data › Databáze SQL Serveru</strong>V Power BI Desktopu na kartě Domů zvolte <em>Získat data</em> a ze seznamu zdrojů <em>Databáze SQL Serveru</em>.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Server a databáze</strong>Vyplňte název serveru (například <code>localhost</code> nebo <code>.\SQLEXPRESS</code>) a databázi <code>AdventureWorksDW2019</code>. Režim připojení nechte <em>Import</em> a pole pro vlastní příkaz SQL prázdné.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Přihlášení</strong>Zvolte účet Windows (aktuální přihlašovací údaje), pokud lektor neřekne jinak.</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Navigátor: sedm tabulek</strong>Zaškrtněte tabulky <code>FactInternetSales</code>, <code>DimDate</code>, <code>DimProduct</code>, <code>DimProductSubcategory</code>, <code>DimProductCategory</code>, <code>DimCustomer</code> a <code>DimGeography</code>.</div></div>
+      <div class="step"><div class="step-num">5</div><div class="step-content"><strong>Transformovat data</strong>Místo <em>Načíst</em> klikněte na <em>Transformovat data</em>. Otevře se Editor Power Query, kde tabulky v další části upravíte.</div></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Tabulky vybíráme v navigátoru, ne vlastním dotazem SQL. Kroky, které pak naklikáte v Power Query, se přeloží do jednoho dotazu na server (skládání dotazů, viz <a href="kapitola_02_model.html#sec-rezimy">kapitola 2.9</a>).</div></div>
+    </div>
+
+    <!-- 2 -->
+    <div class="section" id="sec-power-query" data-toc="Úpravy v Power Query">
+      <div class="section-header"><div class="section-num">2</div><h2>Úpravy v Power Query</h2></div>
+      <p>V každé tabulce ponechte jen sloupce z tabulky níže. Označte je (Ctrl + klik na záhlaví) a na kartě Domů zvolte <em>Odebrat sloupce › Odebrat ostatní sloupce</em>.</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Tabulka</th><th>Ponechte sloupce</th></tr></thead>
+        <tbody>
+          <tr><td><code>FactInternetSales</code></td><td>SalesOrderNumber, SalesOrderLineNumber, OrderDateKey, DueDateKey, ShipDateKey, ProductKey, CustomerKey, OrderQuantity, UnitPrice, TotalProductCost, SalesAmount</td></tr>
+          <tr><td><code>DimDate</code></td><td>DateKey, FullDateAlternateKey, CalendarYear, CalendarQuarter, MonthNumberOfYear, EnglishMonthName, EnglishDayNameOfWeek, FiscalYear, FiscalQuarter</td></tr>
+          <tr><td><code>DimProduct</code></td><td>ProductKey, EnglishProductName, Color, ListPrice, ProductSubcategoryKey</td></tr>
+          <tr><td><code>DimProductSubcategory</code></td><td>ProductSubcategoryKey, EnglishProductSubcategoryName, ProductCategoryKey</td></tr>
+          <tr><td><code>DimProductCategory</code></td><td>ProductCategoryKey, EnglishProductCategoryName</td></tr>
+          <tr><td><code>DimCustomer</code></td><td>CustomerKey, FirstName, LastName, BirthDate, Gender, GeographyKey</td></tr>
+          <tr><td><code>DimGeography</code></td><td>GeographyKey, City, StateProvinceName, EnglishCountryRegionName, CountryRegionCode</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="task" id="ukol-1-1">
+        <div class="task-title"><span class="task-num">Úkol 1.1</span>Ověřte skládání dotazů</div>
+        <p>U tabulky <code>FactInternetSales</code> klikněte pravým tlačítkem na poslední krok v podokně <em>Použitý postup</em>. Je dostupná volba <em>Zobrazit nativní dotaz</em>? Co v nativním dotazu vidíte?</p>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">Volba je dostupná, krok se tedy skládá. Nativní dotaz je jeden <code>SELECT</code>, který z tabulky vybírá jen ponechané sloupce. Server tak posílá jen data, která do modelu opravdu patří.</div>
+      </div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Datový typ data</strong>V <code>DimDate</code> zkontrolujte, že sloupec <code>FullDateAlternateKey</code> má typ <em>Datum</em> (ikona kalendáře v záhlaví). Bude sloužit jako sloupec data pro funkce Time Intelligence.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Zavřít a použít</strong>Tlačítkem na kartě Domů načtete data do modelu.</div></div>
+    </div>
+
+    <!-- 3 -->
+    <div class="section" id="sec-relace" data-toc="Relace">
+      <div class="section-header"><div class="section-num">3</div><h2>Relace</h2></div>
+      <p>Přepněte do zobrazení modelu. Desktop většinu relací vytvoří sám podle stejných názvů klíčů. Výsledek musí odpovídat této tabulce:</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Strana N (fakta)</th><th>Strana 1 (dimenze)</th><th>Aktivní</th></tr></thead>
+        <tbody>
+          <tr class="hl"><td><code>FactInternetSales[OrderDateKey]</code></td><td><code>DimDate[DateKey]</code></td><td>ano</td></tr>
+          <tr><td><code>FactInternetSales[DueDateKey]</code></td><td><code>DimDate[DateKey]</code></td><td>ne</td></tr>
+          <tr><td><code>FactInternetSales[ShipDateKey]</code></td><td><code>DimDate[DateKey]</code></td><td>ne</td></tr>
+          <tr><td><code>FactInternetSales[ProductKey]</code></td><td><code>DimProduct[ProductKey]</code></td><td>ano</td></tr>
+          <tr><td><code>FactInternetSales[CustomerKey]</code></td><td><code>DimCustomer[CustomerKey]</code></td><td>ano</td></tr>
+          <tr><td><code>DimProduct[ProductSubcategoryKey]</code></td><td><code>DimProductSubcategory[ProductSubcategoryKey]</code></td><td>ano</td></tr>
+          <tr><td><code>DimProductSubcategory[ProductCategoryKey]</code></td><td><code>DimProductCategory[ProductCategoryKey]</code></td><td>ano</td></tr>
+          <tr><td><code>DimCustomer[GeographyKey]</code></td><td><code>DimGeography[GeographyKey]</code></td><td>ano</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="task" id="ukol-1-2">
+        <div class="task-title"><span class="task-num">Úkol 1.2</span>Tři relace k datu</div>
+        <p>Fakta mají tři data: objednávky, splatnosti a odeslání. Zařiďte, aby byly k tabulce <code>DimDate</code> napojené všechny tři a aktivní byla relace přes <strong>datum objednávky</strong>. Proč smí být aktivní jen jedna?</p>
+        <button class="hint-toggle" type="button">Zobrazit nápovědu</button>
+        <div class="hint-content">Chybějící relaci vytvoříte přetažením sloupce na <code>DimDate[DateKey]</code>. Aktivitu změníte dvojklikem na relaci a zaškrtnutím <em>Aktivovat tuto relaci</em>. Pokud je aktivní jiná relace, nejdřív ji deaktivujte.</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">Aktivní je <code>OrderDateKey → DateKey</code>, relace přes <code>DueDateKey</code> a <code>ShipDateKey</code> jsou neaktivní (v diagramu čárkovaně). Mezi dvěma tabulkami smí vést jen jedna aktivní cesta, jinak by filtr podle data nebyl jednoznačný (<a href="kapitola_02_model.html#sec-relace">kapitola 2.2</a>). Neaktivní relace zapnete v míře funkcí <code>USERELATIONSHIP</code> ve cvičení 3.</div>
+      </div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Kardinalita a směr</strong>Dvojklikem otevřete několik relací a zkontrolujte, že mají kardinalitu <em>Mnoho k jedné (*:1)</em> a směr křížového filtru <em>Jednoduchý</em>. Šipka v diagramu vede od dimenze k faktům.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Skryjte klíče</strong>Ve faktové tabulce skryjte všechny sloupce končící na <code>Key</code> (pravé tlačítko › <em>Skrýt v zobrazení sestavy</em>). Uživatel má filtrovat podle sloupců dimenzí.</div></div>
+    </div>
+
+    <!-- 4 -->
+    <div class="section" id="sec-datum" data-toc="Datumová tabulka a hierarchie">
+      <div class="section-header"><div class="section-num">4</div><h2>Datumová tabulka a hierarchie</h2></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Vypněte automatické časové měřítko</strong>Soubor › Možnosti a nastavení › Možnosti › Aktuální soubor › Načtení dat › zrušte <em>Automatické datum a čas</em>. Desktop pak nevytváří skryté kalendáře ke každému datumovému sloupci (<a href="kapitola_07_cas.html">kapitola 7</a>).</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Označte DimDate jako tabulku kalendářních dat</strong>Pravým tlačítkem na <code>DimDate</code> › <em>Označit jako tabulku kalendářních dat</em> a jako sloupec data vyberte <code>FullDateAlternateKey</code>. Celočíselný <code>DateKey</code> k tomu použít nejde.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Seřazení měsíců</strong>Vyberte sloupec <code>EnglishMonthName</code> a na kartě Nástroje sloupců zvolte <em>Seřadit podle sloupce › MonthNumberOfYear</em>. Jinak se měsíce ve vizuálech řadí abecedně (April, August …).</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Hierarchie Datum</strong>Na sloupci <code>CalendarYear</code> zvolte pravým tlačítkem <em>Vytvořit hierarchii</em>. Postupně do ní přidejte <code>CalendarQuarter</code>, <code>EnglishMonthName</code> a <code>FullDateAlternateKey</code> a hierarchii přejmenujte na <em>Datum</em>.</div></div>
+
+      <div class="task" id="ukol-1-3">
+        <div class="task-title"><span class="task-num">Úkol 1.3</span>Hierarchie Produkt</div>
+        <p>Kategorie a podkategorie jsou v samostatných tabulkách, ale hierarchii jde vytvořit jen ze sloupců jedné tabulky (<a href="kapitola_02_model.html#sec-snowflake">kapitola 2.4</a>). Doplňte do <code>DimProduct</code> název kategorie a podkategorie a vytvořte hierarchii <strong>Produkt</strong>: kategorie › podkategorie › produkt.</p>
+        <button class="hint-toggle" type="button">Zobrazit nápovědu</button>
+        <div class="hint-content">Nejrychlejší jsou dva počítané sloupce s funkcí <code>RELATED</code>, která dojde po relacích přes podkategorii až ke kategorii (<a href="kapitola_05_calculate.html#sec-relacni">kapitola 5.5</a>). V praxi je čistší sloučit tabulky už v Power Query (<em>Sloučit dotazy</em>) a z modelu podkategorie a kategorii úplně odstranit.</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="počítané sloupce v DimProduct"><pre>
+Subcategory =
+RELATED ( DimProductSubcategory[EnglishProductSubcategoryName] )
+
+Category =
+RELATED ( DimProductCategory[EnglishProductCategoryName] )
+</pre></div>
+          <p>Pak na sloupci <code>Category</code> zvolte <em>Vytvořit hierarchii</em>, přidejte <code>Subcategory</code> a <code>EnglishProductName</code> a hierarchii přejmenujte na Produkt. Produkty bez podkategorie (209 z 606) mají oba sloupce prázdné. Žádný z nich se ale přes internet neprodal, takže ve vizuálech prázdná kategorie nebude.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5 -->
+    <div class="section" id="sec-kontrola" data-toc="Kontrola modelu">
+      <div class="section-header"><div class="section-num">5</div><h2>Kontrola modelu</h2></div>
+      <p>Než začnete psát míry, ověřte model podle kontrolního seznamu z <a href="kapitola_02_model.html#sec-zvyky">kapitoly 2.8</a>. Přepněte do zobrazení sestavy.</p>
+
+      <div class="task" id="ukol-1-4">
+        <div class="task-title"><span class="task-num">Úkol 1.4</span>Celkové tržby</div>
+        <p>Vložte vizuál <em>Karta</em> a do něj sloupec <code>FactInternetSales[SalesAmount]</code>. Kolik činí celkové tržby?</p>
+        <div class="check-value"><strong>Kontrola:</strong> 29 358 677,22 (60 398 řádků prodejů)</div>
+      </div>
+
+      <div class="task" id="ukol-1-5">
+        <div class="task-title"><span class="task-num">Úkol 1.5</span>Test šíření filtru</div>
+        <p>Vytvořte tabulku se sloupcem <code>DimGeography[EnglishCountryRegionName]</code> a se součtem <code>SalesAmount</code>. Liší se čísla po zemích? Přes kolik relací filtr ze země do prodejů putuje?</p>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="table-wrap"><table class="compact">
+            <thead><tr><th>Země</th><th class="n">SalesAmount</th></tr></thead>
+            <tbody>
+              <tr><td>United States</td><td class="n">9 389 789,51</td></tr>
+              <tr><td>Australia</td><td class="n">9 061 000,58</td></tr>
+              <tr><td>United Kingdom</td><td class="n">3 391 712,21</td></tr>
+              <tr><td>Germany</td><td class="n">2 894 312,34</td></tr>
+              <tr><td>France</td><td class="n">2 644 017,71</td></tr>
+              <tr><td>Canada</td><td class="n">1 977 844,86</td></tr>
+              <tr class="total"><td>Celkem</td><td class="n">29 358 677,22</td></tr>
+            </tbody>
+          </table></div>
+          <p>Čísla se liší, filtr tedy k faktům doteče: <code>DimGeography → DimCustomer → FactInternetSales</code>, přes dvě relace. Kdyby se ve všech řádcích opakovalo 29 358 677,22, relace by chyběla, byla neaktivní nebo vedla špatným směrem.</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-1-6">
+        <div class="task-title"><span class="task-num">Úkol 1.6</span>Tržby podle let a kategorií</div>
+        <p>Vytvořte matici: řádky hierarchie <strong>Produkt</strong> (úroveň kategorie), sloupce <code>CalendarYear</code>, hodnoty součet <code>SalesAmount</code>. Jaké jsou tržby kategorie Bikes v roce 2013? Je v matici prázdný řádek kategorie?</p>
+        <div class="check-value"><strong>Kontrola:</strong> Bikes 2013 = 15 359 502,36; rok 2013 celkem 16 351 550,34</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">Prázdný řádek v matici není, referenční integrita je tedy v pořádku: každý <code>ProductKey</code> z prodejů má svůj produkt v <code>DimProduct</code>. Kategorie Components se v matici neobjeví, protože se přes internet neprodávala. Roky 2010 a 2014 mají jen pár dní dat (prosinec 2010 a leden 2014).</div>
+      </div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Uložte soubor</strong>Soubor › Uložit jako › <code>GOC644_cviceni.pbix</code>. Tento soubor otevřete na začátku každého dalšího cvičení.</div></div>
+    </div>
+
+    <!-- 6 -->
+    <div class="section" id="sec-bonus-mn" data-toc="Bonus: M:N">
+      <div class="section-header"><div class="section-num">6</div><h2>Bonus: M:N přes důvody nákupu <span class="badge-adv">Pokročilé</span></h2></div>
+      <p>Zákazníci u objednávky uvádějí důvody nákupu (cena, recenze, reklama …). Jeden řádek objednávky může mít více důvodů a jeden důvod patří k mnoha řádkům: vazba M:N přes propojovací tabulku (<a href="kapitola_02_model.html#sec-premostovaci">kapitola 2.7</a>).</p>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Načtěte dvě další tabulky</strong><code>FactInternetSalesReason</code> (propojovací tabulka: SalesOrderNumber, SalesOrderLineNumber, SalesReasonKey) a <code>DimSalesReason</code> (SalesReasonKey, SalesReasonName, SalesReasonReasonType).</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Klíč řádku objednávky</strong>Řádek objednávky určují dva sloupce, relace ale potřebuje jeden. V Power Query přidejte do <code>FactInternetSales</code> i do <code>FactInternetSalesReason</code> vlastní sloupec <code>LineKey</code>:</div></div>
+      <div class="code-block" data-lang="M" data-title="Přidat sloupec › Vlastní sloupec"><pre>
+[SalesOrderNumber] &amp; "-" &amp; Text.From ( [SalesOrderLineNumber] )
+</pre></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Relace</strong><code>FactInternetSales[LineKey]</code> 1 → * <code>FactInternetSalesReason[LineKey]</code> a <code>DimSalesReason[SalesReasonKey]</code> 1 → * <code>FactInternetSalesReason[SalesReasonKey]</code>.</div></div>
+
+      <div class="task" id="ukol-1-7">
+        <div class="task-title"><span class="task-num">Úkol 1.7</span>Tržby podle důvodu nákupu</div>
+        <p>Vytvořte tabulku se sloupcem <code>DimSalesReason[SalesReasonName]</code> a součtem <code>SalesAmount</code>. Nejdřív se ve všech řádcích opakuje stejné číslo. Proč? Opravte to a vysvětlete, proč součet řádků nesedí s řádkem Celkem.</p>
+        <button class="hint-toggle" type="button">Zobrazit nápovědu</button>
+        <div class="hint-content">Filtr z důvodu dojde do propojovací tabulky, ale dál k prodejům musí proti směru relace <code>FactInternetSales → FactInternetSalesReason</code>. Ve cvičení stačí na této relaci nastavit směr křížového filtru <em>Obojí</em>. Lepší cestu s funkcí <code>CROSSFILTER</code> v jedné míře si ukážeme ve cvičení 3.</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="table-wrap"><table class="compact">
+            <thead><tr><th>SalesReasonName</th><th class="n">SalesAmount</th></tr></thead>
+            <tbody>
+              <tr><td>Price</td><td class="n">10 975 842,56</td></tr>
+              <tr><td>On Promotion</td><td class="n">6 361 828,95</td></tr>
+              <tr><td>Manufacturer</td><td class="n">5 998 122,10</td></tr>
+              <tr><td>Quality</td><td class="n">5 549 896,77</td></tr>
+              <tr><td>Review</td><td class="n">1 694 881,98</td></tr>
+              <tr><td>Other</td><td class="n">248 483,34</td></tr>
+              <tr><td>Television Advertisement</td><td class="n">27 475,82</td></tr>
+              <tr class="total"><td>Celkem</td><td class="n">29 358 677,22</td></tr>
+            </tbody>
+          </table></div>
+          <p>Součet řádků je 30 856 531,52, tedy víc, než je Celkem. Řádek objednávky se dvěma důvody se započítá u obou. Naopak 6 429 řádků za 6 928 545,65 nemá důvod žádný a v řádcích tabulky chybí. Řádek Celkem není filtrovaný, a proto ukazuje všechny tržby. Součty u M:N nejsou aditivní a je to správně.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Kontrolní seznam -->
+    <div class="section" id="sec-hotovo" data-toc="Kontrolní seznam">
+      <div class="section-header"><div class="section-num">✔</div><h2>Kontrolní seznam</h2></div>
+      <div class="summary">
+        <h3>Cvičení je hotové, když</h3>
+        <ul>
+          <li>model obsahuje sedm tabulek s ponechanými sloupci podle tabulky v části 2,</li>
+          <li>relací je osm, aktivní je k datu objednávky, k datu splatnosti a odeslání jsou neaktivní,</li>
+          <li>klíče ve faktové tabulce jsou skryté a automatické časové měřítko je vypnuté,</li>
+          <li><code>DimDate</code> je označená jako tabulka kalendářních dat, měsíce se řadí podle čísla a existuje hierarchie Datum,</li>
+          <li><code>DimProduct</code> má sloupce Category a Subcategory a hierarchii Produkt,</li>
+          <li>karta ukazuje tržby 29 358 677,22 a soubor je uložený jako <code>GOC644_cviceni.pbix</code>.</li>
+        </ul>
+      </div>
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Kontrolní čísla jsou spočítaná nad databází AdventureWorks DW. Pokud se vám liší, zkontrolujte nejdřív relace a jejich aktivitu.</div></div>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

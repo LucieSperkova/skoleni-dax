@@ -1,0 +1,1019 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Datový model — GOC644</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu kapitol, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">Téma 2 / 10</div>
+      <h1>Datový model</h1>
+      <div class="hero-subtitle">Jak poskládat tabulky, aby DAX zůstal jednoduchý a sestava rychlá: fakta a dimenze, star schema, nejednoznačné relace, vazby M:N a režimy připojení k datům.</div>
+      <div class="hero-meta"><span>⏱ cca 60–75 minut</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>Po této kapitole budete umět</h3>
+      <ul>
+        <li>rozlišit faktovou tabulku a dimenzi a poskládat z nich star schema,</li>
+        <li>poznat nejednoznačnost v modelu a vyřešit ji denormalizací nebo neaktivní relací,</li>
+        <li>rozhodnout, kdy použít oboustranný filtr a jak modelovat vazbu M:N,</li>
+        <li>vybrat vhodný režim připojení (Import, DirectQuery, Direct Lake, Live).</li>
+      </ul>
+    </div>
+
+    <!-- 2.1 -->
+    <div class="section" id="sec-typy" data-toc="Typy datových modelů">
+      <div class="section-header"><div class="section-num">2.1</div><h2>Typy datových modelů</h2></div>
+      <p class="lead">Stejná data lze uložit několika způsoby. Pro Power BI je nejvhodnější <strong>hvězdicové schéma</strong> (<em>star schema</em>).</p>
+      <p>Podle toho, jak jsou data rozdělená do tabulek, rozlišujeme čtyři typy modelů. První dva potkáte ve zdrojích dat, poslední dva jsou <strong>dimenzionální</strong> a stavějí se pro analýzu.</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Typ</th><th>Jak vypadá</th><th>Kde ho potkáte</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Plochý</strong></td><td>jedna velká tabulka, ve které se hodnoty opakují</td><td>exporty, Excel</td></tr>
+          <tr><td><strong>Normalizovaný</strong></td><td>mnoho tabulek bez duplicit</td><td>provozní systémy</td></tr>
+          <tr><td><strong>Star</strong></td><td>faktová tabulka uprostřed, dimenze kolem ní</td><td>dimenzionální model pro Power BI</td></tr>
+          <tr><td><strong>Snowflake</strong></td><td>jako star, ale dimenze jsou dál rozdělené na podtabulky</td><td>dimenzionální model, který je potřeba zjednodušit</td></tr>
+        </tbody>
+      </table></div>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 800 262" role="img" aria-labelledby="dg-k02-modeltypes">
+          <title id="dg-k02-modeltypes">Čtyři typy modelů: plochá tabulka, normalizovaný model, star (faktová tabulka F uprostřed, dimenze D kolem) a snowflake (dimenze dál rozdělené); star a snowflake jsou označené jako dimenzionální</title>
+          
+          <rect class="box-grey" x="10" y="50" width="185" height="205" rx="6"/>
+          <text class="t-head" x="102.5" y="196" text-anchor="middle">Plochý</text>
+          <text class="t-small" x="102.5" y="218" text-anchor="middle">jedna velká tabulka</text>
+          <text class="t-small" x="102.5" y="235" text-anchor="middle">(export, Excel)</text>
+          <rect class="box-grey" x="205" y="50" width="185" height="205" rx="6"/>
+          <text class="t-head" x="297.5" y="196" text-anchor="middle">Normalizovaný</text>
+          <text class="t-small" x="297.5" y="218" text-anchor="middle">bez duplicit, mnoho tabulek</text>
+          <text class="t-small" x="297.5" y="235" text-anchor="middle">(provozní systémy)</text>
+          <rect class="box-grey" x="400" y="50" width="185" height="205" rx="6"/>
+          <text class="t-head" x="492.5" y="196" text-anchor="middle">Star</text>
+          <text class="t-small" x="492.5" y="218" text-anchor="middle">faktová tabulka uprostřed,</text>
+          <text class="t-small" x="492.5" y="235" text-anchor="middle">dimenze kolem</text>
+          <rect class="box-grey" x="595" y="50" width="185" height="205" rx="6"/>
+          <text class="t-head" x="687.5" y="196" text-anchor="middle">Snowflake</text>
+          <text class="t-small" x="687.5" y="218" text-anchor="middle">dimenze dál rozdělené</text>
+          <text class="t-small" x="687.5" y="235" text-anchor="middle">na podtabulky</text>
+          <path class="line-accent" d="M492,46 V28 H540"/>
+          <path class="line-accent" d="M640,28 H688 V46"/>
+          <text class="t-head hl" x="590" y="33" text-anchor="middle">dimenzionální</text>
+          <rect class="box" x="37" y="92" width="26" height="20"/>
+          <rect class="box" x="63" y="92" width="26" height="20"/>
+          <rect class="box" x="89" y="92" width="26" height="20"/>
+          <rect class="box" x="115" y="92" width="26" height="20"/>
+          <rect class="box" x="141" y="92" width="26" height="20"/>
+          <rect class="box" x="37" y="112" width="26" height="20"/>
+          <rect class="box" x="63" y="112" width="26" height="20"/>
+          <rect class="box" x="89" y="112" width="26" height="20"/>
+          <rect class="box" x="115" y="112" width="26" height="20"/>
+          <rect class="box" x="141" y="112" width="26" height="20"/>
+          <rect class="box" x="37" y="132" width="26" height="20"/>
+          <rect class="box" x="63" y="132" width="26" height="20"/>
+          <rect class="box" x="89" y="132" width="26" height="20"/>
+          <rect class="box" x="115" y="132" width="26" height="20"/>
+          <rect class="box" x="141" y="132" width="26" height="20"/>
+          <line class="line" x1="256" y1="101" x2="346" y2="101"/>
+          <line class="line" x1="346" y1="101" x2="346" y2="151"/>
+          <rect class="box-navy" x="240" y="85" width="32" height="32" rx="2"/>
+          <rect class="box-navy" x="330" y="85" width="32" height="32" rx="2"/>
+          <rect class="box-navy" x="330" y="135" width="32" height="32" rx="2"/>
+          <line class="line" x1="432" y1="102" x2="548" y2="102"/>
+          <line class="line" x1="492" y1="102" x2="492" y2="152"/>
+          <rect class="box-navy" x="415" y="85" width="34" height="34" rx="2"/>
+          <text class="t-head t-light" x="432" y="107" text-anchor="middle">D</text>
+          <rect class="hl" x="475" y="85" width="34" height="34" rx="2"/>
+          <text class="t-head t-light" x="492" y="107" text-anchor="middle">F</text>
+          <rect class="box-navy" x="535" y="85" width="34" height="34" rx="2"/>
+          <text class="t-head t-light" x="552" y="107" text-anchor="middle">D</text>
+          <rect class="box-navy" x="475" y="140" width="34" height="34" rx="2"/>
+          <text class="t-head t-light" x="492" y="162" text-anchor="middle">D</text>
+          <line class="line" x1="627" y1="102" x2="743" y2="102"/>
+          <line class="line" x1="687" y1="102" x2="687" y2="152"/>
+          <line class="line" x1="743" y1="102" x2="743" y2="152"/>
+          <rect class="box-navy" x="610" y="85" width="34" height="34" rx="2"/>
+          <text class="t-head t-light" x="627" y="107" text-anchor="middle">D</text>
+          <rect class="hl" x="670" y="85" width="34" height="34" rx="2"/>
+          <text class="t-head t-light" x="687" y="107" text-anchor="middle">F</text>
+          <rect class="box-navy" x="726" y="85" width="34" height="34" rx="2"/>
+          <text class="t-head t-light" x="743" y="107" text-anchor="middle">D</text>
+          <rect class="box-navy" x="670" y="140" width="34" height="34" rx="2"/>
+          <text class="t-head t-light" x="687" y="162" text-anchor="middle">D</text>
+          <rect class="box-navy" x="726" y="140" width="34" height="34" rx="2"/>
+          <text class="t-head t-light" x="743" y="162" text-anchor="middle">D</text>
+        </svg>
+        <figcaption>Schematicky čtyři typy modelů. Ve star i snowflake je faktová tabulka (F, oranžově) uprostřed, snowflake má navíc dimenze napojené na další dimenze.</figcaption>
+      </figure>
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Plochá tabulka i normalizovaná databáze jsou pro analýzu nevhodné. Cílem je model, kde je uprostřed jedna faktová tabulka (F) a kolem ní dimenze (D).</div></div>
+    </div>
+
+    <!-- 2.2 -->
+    <div class="section" id="sec-fakta" data-toc="Fakta a dimenze">
+      <div class="section-header"><div class="section-num">2.2</div><h2>Fakta a dimenze</h2></div>
+      <p>Každá tabulka v dimenzionálním modelu má jednu ze dvou rolí:</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Fakt</h4>
+          <div class="sub">metrika: kolik?</div>
+          <ul>
+            <li>Měřená událost, například prodaný produkt.</li>
+            <li>Kvantitativní měření, které lze agregovat (sčítat, průměrovat …).</li>
+            <li>Váže se na atributy uložené v dimenzích.</li>
+            <li>V kontingenční tabulce tvoří <strong>hodnoty</strong>.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Dimenze</h4>
+          <div class="sub">charakteristika: co, kdo, kdy?</div>
+          <ul>
+            <li>Kvalitativní informace, například název produktu.</li>
+            <li>Popisuje fakt (který výrobek se prodal).</li>
+            <li>Slouží k řezání a zanořování (<em>slicing</em> a <em>drilling</em>) podle kategorie, roku …</li>
+            <li>V kontingenční tabulce tvoří <strong>řádky a sloupce</strong>.</li>
+          </ul>
+        </div>
+      </div>
+
+      <p>Typický příklad: faktová tabulka <strong>Prodeje</strong> se sloupci Množství a Částka a kolem ní dimenze <strong>Produkt</strong>, <strong>Datum</strong> a <strong>Zákazník</strong>. Každá dimenze je s Prodeji propojená relací 1:N, tedy jeden produkt (datum, zákazník) se v prodejích objeví mnohokrát.</p>
+
+      <figure class="figure diagram narrow">
+        <svg viewBox="0 0 520 300" role="img" aria-labelledby="dg-k02-fact">
+          <title id="dg-k02-fact">Faktová tabulka Prodeje se sloupci Množství a Částka, napojená relacemi 1:N na dimenze Produkt, Datum a Zákazník</title>
+          <defs><marker id="dg-k02-fact-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <rect class="box-dim" x="190" y="10" width="140" height="44" rx="4"/>
+          <text class="t-head" x="260.0" y="37.0" text-anchor="middle">Produkt</text>
+          <rect class="box-fact" x="140" y="118" width="240" height="62" rx="6"/>
+          <text class="t-head" x="260" y="145" text-anchor="middle">Prodeje</text>
+          <text class="t-small" x="260" y="166" text-anchor="middle">Množství · Částka</text>
+          <rect class="box-dim" x="30" y="244" width="150" height="44" rx="4"/>
+          <text class="t-head" x="105.0" y="271.0" text-anchor="middle">Datum</text>
+          <rect class="box-dim" x="340" y="244" width="150" height="44" rx="4"/>
+          <text class="t-head" x="415.0" y="271.0" text-anchor="middle">Zákazník</text>
+          <line class="line" x1="260" y1="54" x2="260" y2="116" marker-end="url(#dg-k02-fact-arr)"/>
+          <text class="t-head" x="272" y="74">1</text>
+          <text class="t-head" x="272" y="108">*</text>
+          <line class="line" x1="105" y1="244" x2="190" y2="182" marker-end="url(#dg-k02-fact-arr)"/>
+          <text class="t-head" x="96" y="238" text-anchor="end">1</text>
+          <text class="t-head" x="150" y="204" text-anchor="end">*</text>
+          <line class="line" x1="415" y1="244" x2="330" y2="182" marker-end="url(#dg-k02-fact-arr)"/>
+          <text class="t-head" x="424" y="238">1</text>
+          <text class="t-head" x="370" y="204">*</text>
+        </svg>
+        <figcaption>Dimenze (modře) jsou vždy na straně 1, faktová tabulka Prodeje na straně N (*). Šipky ukazují, kudy teče filtr.</figcaption>
+      </figure>
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Fakta se agregují do hodnot. Dimenzemi se filtruje a řeže: dávají se do řádků, sloupců a průřezů.</div></div>
+
+      <h3 id="sec-relace">Relace: kardinalita a směr filtru</h3>
+      <p>Relace propojuje sloupec jedné tabulky se sloupcem druhé (typicky klíč produktu) a určuje, kudy teče filtr. Každá relace má tři vlastnosti, které uvidíte v diagramu modelu i v dialogu <em>Upravit relaci</em>.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Kardinalita</th><th>Příklad</th><th>Kdy ji použít</th></tr></thead>
+        <tbody>
+          <tr class="hl"><td><strong>1:N</strong> (jedna k mnoha)</td><td>Produkt → Prodeje</td><td>Standard. Dimenze je na straně 1 (každý produkt jen jednou), fakta na straně N.</td></tr>
+          <tr><td><strong>1:1</strong></td><td>Zaměstnanec → Fotka zaměstnance</td><td>Výjimečně. Takové tabulky raději slučte do jedné (viz <a href="#sec-star">2.3</a>).</td></tr>
+          <tr><td><strong>M:N</strong> (mnoho k mnoha)</td><td>Zákazníci ↔ Prodeje podle státu</td><td>Jen když jinak nejde, viz <a href="#sec-mn">2.7</a>.</td></tr>
+        </tbody>
+      </table></div>
+      <ul>
+        <li><strong>Směr křížového filtru:</strong> <em>jednosměrný</em> (Single) pouští filtr ze strany 1 na stranu N, tedy z dimenze do fakt. Je výchozí a doporučený. <em>Oboustranný</em> (Both) pouští filtr i zpět a používá se opatrně (viz <a href="#sec-obousmerne">2.6</a>).</li>
+        <li><strong>Aktivní a neaktivní relace:</strong> mezi dvěma tabulkami smí vést jen jedna aktivní cesta. Když má Prodeje dvě data (objednávky a dodání) napojená na tabulku Datum, jedna relace zůstane neaktivní (v diagramu čárkovaně). V míře ji zapnete funkcí <code>USERELATIONSHIP</code> (viz <a href="#sec-nejednoznacnost">2.5</a> a <a href="kapitola_05_calculate.html">kapitola 5</a>).</li>
+      </ul>
+    </div>
+
+    <!-- 2.3 -->
+    <div class="section" id="sec-star" data-toc="Star schema">
+      <div class="section-header"><div class="section-num">2.3</div><h2>Star schema</h2></div>
+      <p>Power BI je pro hvězdicové schéma optimalizované. Faktová tabulka (například <strong>Sales</strong>) je uprostřed a kolem ní jsou dimenze <strong>Product</strong>, <strong>Date</strong>, <strong>Employee</strong>, <strong>Reseller</strong> a <strong>Sales Territory</strong>.</p>
+      <ul>
+        <li>Model je pochopitelný na první pohled a nejsou v něm nejednoznačnosti.</li>
+        <li>Všechny relace jsou 1:N a vedou stejným směrem, od dimenzí k faktové tabulce. Šipka u relace ukazuje směr křížového filtru.</li>
+        <li>DAX zůstává jednoduchý a dotazy jsou rychlé.</li>
+        <li>Granularitu faktové tabulky (co znamená jeden řádek) určují dimenze, na které je napojená.</li>
+        <li>Vyhněte se i relacím 1:1. Takové tabulky raději slučte v Power Query.</li>
+      </ul>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 760 360" role="img" aria-labelledby="dg-k02-star">
+          <title id="dg-k02-star">Star schema: faktová tabulka Sales uprostřed, kolem ní dimenze Product, Date, Sales Territory, Employee a Reseller, všechny relace 1:N se šipkou směrem k Sales</title>
+          <defs><marker id="dg-k02-star-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <rect class="box-fact" x="300" y="175" width="160" height="50" rx="4"/>
+          <text class="t-head" x="380.0" y="205.0" text-anchor="middle">Sales</text>
+          <rect class="box-dim" x="300" y="20" width="160" height="44" rx="4"/>
+          <text class="t-head" x="380.0" y="47.0" text-anchor="middle">Product</text>
+          <rect class="box-dim" x="30" y="90" width="180" height="44" rx="4"/>
+          <text class="t-head" x="120.0" y="117.0" text-anchor="middle">Sales Territory</text>
+          <rect class="box-dim" x="560" y="90" width="170" height="44" rx="4"/>
+          <text class="t-head" x="645.0" y="117.0" text-anchor="middle">Date</text>
+          <rect class="box-dim" x="30" y="266" width="180" height="44" rx="4"/>
+          <text class="t-head" x="120.0" y="293.0" text-anchor="middle">Employee</text>
+          <rect class="box-dim" x="560" y="266" width="170" height="44" rx="4"/>
+          <text class="t-head" x="645.0" y="293.0" text-anchor="middle">Reseller</text>
+          <line class="line" x1="380" y1="64" x2="380" y2="173" marker-end="url(#dg-k02-star-arr)"/>
+          <text class="t-head" x="392" y="86">1</text>
+          <text class="t-head" x="392" y="166">*</text>
+          <line class="line" x1="170" y1="134" x2="298" y2="186" marker-end="url(#dg-k02-star-arr)"/>
+          <text class="t-head" x="168" y="156" text-anchor="end">1</text>
+          <text class="t-head" x="272" y="166" text-anchor="middle">*</text>
+          <line class="line" x1="590" y1="134" x2="462" y2="186" marker-end="url(#dg-k02-star-arr)"/>
+          <text class="t-head" x="592" y="156">1</text>
+          <text class="t-head" x="488" y="166" text-anchor="middle">*</text>
+          <line class="line" x1="170" y1="266" x2="298" y2="214" marker-end="url(#dg-k02-star-arr)"/>
+          <text class="t-head" x="168" y="254" text-anchor="end">1</text>
+          <text class="t-head" x="272" y="246" text-anchor="middle">*</text>
+          <line class="line" x1="590" y1="266" x2="462" y2="214" marker-end="url(#dg-k02-star-arr)"/>
+          <text class="t-head" x="592" y="254">1</text>
+          <text class="t-head" x="488" y="246" text-anchor="middle">*</text>
+          <text class="t-head" x="30" y="348">1 / *</text>
+          <text class="t-small" x="68" y="348">kardinalita relace</text>
+          <line class="line" x1="220" y1="344" x2="250" y2="344" marker-end="url(#dg-k02-star-arr)"/>
+          <text class="t-small" x="258" y="348">směr křížového filtru</text>
+        </svg>
+        <figcaption>Všechny relace vedou od dimenze (1) k faktové tabulce (*) a šipky křížového filtru míří jedním směrem, do Sales.</figcaption>
+      </figure>
+      <p>Hvězdicové schéma je osvědčená praxe datových skladů. Jedna úroveň relací mezi dimenzí a faktem dělá role tabulek na první pohled zřejmé. Když model navržený dobře není, kód DAX bývá složitý, vzorce se špatně vymýšlejí a složitost se nakonec projeví ve výkonu. Pomůže jednoduché pravidlo:</p>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Čísla patří do faktové tabulky</strong>Množství, částky, ceny … vše, co budete agregovat.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Texty patří do dimenzí</strong>Názvy, kategorie, popisy … vše, podle čeho budete filtrovat a seskupovat.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>U všeho ostatního je potřeba rozhodnout</strong>Nejdřív pochopte, co sloupec znamená, a teprve pak ho zařaďte.</div></div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Hlavička a položky dokladu (header–detail)</div>
+        <div class="collapsible-body">
+          <p>Častý problém nastává u dvou faktových tabulek: hlavičky dokladu (<code>SalesHeader</code>) a jeho položek (<code>SalesDetail</code>). Dimenze napojené na položky (například produkt) nemohou filtrovat hlavičku. Hodnoty z hlavičky, třeba celková sleva dokladu, se pak ukazují buď všude stejné, nebo se chovají neaditivně. Zapnutí oboustranného křížového filtru to nevyřeší: součty budou špatně, protože se některé hodnoty započítají vícekrát.</p>
+          <p>Řešením je převést slevu na úroveň položek. V hlavičce spočítáme slevu jako <strong>procento</strong> místo pevné částky, a slevu tak rozdělíme na položky poměrně podle jejich hodnoty:</p>
+          <div class="code-block" data-title="počítaný sloupec v SalesHeader"><pre>
+DiscountPct =
+DIVIDE (
+    SalesHeader[TotalDiscount],
+    SUMX (
+        RELATEDTABLE ( SalesDetail ),
+        SalesDetail[Unit Price] * SalesDetail[Quantity]
+    )
+)
+</pre></div>
+          <p>Míra pak projde položky a pro každý řádek spočítá slevu z procenta uloženého v hlavičce. Taková míra už reaguje i na filtr podle produktu:</p>
+          <div class="code-block"><pre>
+Discount =
+SUMX (
+    SalesDetail,
+    RELATED ( SalesHeader[DiscountPct] )
+        * SalesDetail[Unit Price]
+        * SalesDetail[Quantity]
+)
+</pre></div>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Dimenzemi se filtruje, faktová tabulka se agreguje.</div></div>
+    </div>
+
+    <!-- 2.4 -->
+    <div class="section" id="sec-snowflake" data-toc="Snowflake schema">
+      <div class="section-header"><div class="section-num">2.4</div><h2>Snowflake schema</h2></div>
+      <p>Ve sněhové vločce je dimenze rozdělená do řetězce tabulek, například <strong>Category → Subcategory → Product → Sales</strong>. Vypadá to úsporně, ale pro Power BI to má nevýhody:</p>
+      <ul>
+        <li><strong>Delší řetězec relací.</strong> Průřez nad kategoriemi (1 000 řádků) musí filtr protlačit přes podkategorie až k produktům (200 000 řádků) a teprve pak k prodejům. To je pomalé.</li>
+        <li><strong>Víc tabulek a klíčů.</strong> Model je větší a má vyšší nároky na paměť i procesor.</li>
+        <li><strong>Hierarchie jde vytvořit jen z jedné tabulky.</strong> Hierarchii Kategorie › Podkategorie › Produkt nesestavíte ze tří tabulek.</li>
+        <li><strong>Jedna široká dimenze nevadí.</strong> VertiPaq ji dobře zkomprimuje, protože se hodnoty kategorie opakují (viz <a href="kapitola_08_optimalizace.html#sec-vertipaq-engine">kapitola 8.4</a>).</li>
+      </ul>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 640 375" role="img" aria-labelledby="dg-k02-snow">
+          <title id="dg-k02-snow">Vlevo snowflake: řetězec Category, Subcategory, Product a Sales; vpravo po sloučení jedna dimenze Product se sloupci Category, Subcategory a Product napojená na Sales</title>
+          <defs><marker id="dg-k02-snow-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <rect class="box-dim" x="40" y="20" width="180" height="44" rx="4"/>
+          <text class="t-head" x="130.0" y="47.0" text-anchor="middle">Category</text>
+          <line class="line" x1="130" y1="64" x2="130" y2="108" marker-end="url(#dg-k02-snow-arr)"/>
+          <text class="t-head" x="142" y="82">1</text>
+          <text class="t-head" x="142" y="102">*</text>
+          <rect class="box-dim" x="40" y="110" width="180" height="44" rx="4"/>
+          <text class="t-head" x="130.0" y="137.0" text-anchor="middle">Subcategory</text>
+          <line class="line" x1="130" y1="154" x2="130" y2="198" marker-end="url(#dg-k02-snow-arr)"/>
+          <text class="t-head" x="142" y="172">1</text>
+          <text class="t-head" x="142" y="192">*</text>
+          <rect class="box-dim" x="40" y="200" width="180" height="44" rx="4"/>
+          <text class="t-head" x="130.0" y="227.0" text-anchor="middle">Product</text>
+          <line class="line" x1="130" y1="244" x2="130" y2="288" marker-end="url(#dg-k02-snow-arr)"/>
+          <text class="t-head" x="142" y="262">1</text>
+          <text class="t-head" x="142" y="282">*</text>
+          <rect class="box-fact" x="40" y="290" width="180" height="44" rx="4"/>
+          <text class="t-head" x="130.0" y="317.0" text-anchor="middle">Sales</text>
+          <text class="t-small" x="130" y="362" text-anchor="middle">snowflake</text>
+          <line class="line" x1="255" y1="175" x2="345" y2="175" marker-end="url(#dg-k02-snow-arr)"/>
+          <rect class="box-dim" x="380" y="20" width="220" height="150" rx="4"/>
+          <text class="t-head" x="400" y="50">Product</text>
+          <text class="t-head hl" x="400" y="84">Category</text>
+          <text class="t-head hl" x="400" y="108">Subcategory</text>
+          <text class="t-head hl" x="400" y="132">Product</text>
+          <rect class="box-fact" x="400" y="290" width="180" height="44" rx="4"/>
+          <text class="t-head" x="490.0" y="317.0" text-anchor="middle">Sales</text>
+          <line class="line" x1="490" y1="170" x2="490" y2="288" marker-end="url(#dg-k02-snow-arr)"/>
+          <text class="t-head" x="502" y="192">1</text>
+          <text class="t-head" x="502" y="280">*</text>
+          <text class="t-small" x="490" y="362" text-anchor="middle">po sloučení – star</text>
+        </svg>
+        <figcaption>Vlevo musí filtr z kategorie projít třemi relacemi, vpravo po sloučení jen jednou. Sloučené sloupce jsou oranžově.</figcaption>
+      </figure>
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Snowflake</h4>
+          <div class="sub">čtyři tabulky v řadě</div>
+          <ul>
+            <li>Category 1 → * Subcategory</li>
+            <li>Subcategory 1 → * Product</li>
+            <li>Product 1 → * Sales</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Po sloučení: star</h4>
+          <div class="sub">jedna dimenze</div>
+          <ul>
+            <li>Product se sloupci Category, Subcategory a Product</li>
+            <li>Product 1 → * Sales</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div>Tabulky slučte už v dotazu do zdroje nebo v Power Query. Případně lze atributy dotáhnout počítaným sloupcem s <code>RELATED</code>. Průřez pak stojí nad jedinou tabulkou.</div></div>
+    </div>
+
+    <!-- 2.5 -->
+    <div class="section" id="sec-nejednoznacnost" data-toc="Nejednoznačnost v modelu">
+      <div class="section-header"><div class="section-num">2.5</div><h2>Nejednoznačnost v datovém modelu</h2></div>
+      <p>Model je <strong>nejednoznačný</strong>, když se filtr může z jedné tabulky do druhé dostat dvěma různými cestami. Typický případ: tabulka <strong>Geography</strong> je napojená na dimenzi <strong>Customer</strong> i na dimenzi <strong>Store</strong> a obě jsou napojené na faktovou tabulku <strong>Sales</strong>. Z Geography tak do Sales vedou dvě cesty.</p>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 790 405" role="img" aria-labelledby="dg-k02-geo">
+          <title id="dg-k02-geo">Model, kde Geography filtruje Customer aktivní relací a Store neaktivní čárkovanou relací; Customer i Store jsou napojené na Sales</title>
+          <defs><marker id="dg-k02-geo-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker><marker id="dg-k02-geo-arr-act" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker><marker id="dg-k02-geo-arr-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="box-bad"/></marker></defs>
+          <rect class="box-fact" x="300" y="160" width="180" height="50" rx="4"/>
+          <text class="t-head" x="390.0" y="190.0" text-anchor="middle">Sales</text>
+          <rect class="box-dim" x="60" y="20" width="160" height="44" rx="4"/>
+          <text class="t-head" x="140.0" y="47.0" text-anchor="middle">Promotion</text>
+          <rect class="box-dim" x="560" y="20" width="160" height="44" rx="4"/>
+          <text class="t-head" x="640.0" y="47.0" text-anchor="middle">Date</text>
+          <rect class="box-dim" x="20" y="163" width="150" height="44" rx="4"/>
+          <text class="t-head" x="95.0" y="190.0" text-anchor="middle">Product</text>
+          <rect class="box-dim" x="610" y="163" width="160" height="44" rx="4"/>
+          <text class="t-head" x="690.0" y="190.0" text-anchor="middle">Customer</text>
+          <rect class="box-dim" x="315" y="330" width="150" height="44" rx="4"/>
+          <text class="t-head" x="390.0" y="357.0" text-anchor="middle">Store</text>
+          <rect class="box-navy" x="610" y="330" width="160" height="44" rx="4"/>
+          <text class="t-head t-light" x="690" y="357" text-anchor="middle">Geography</text>
+          <line class="line" x1="170" y1="64" x2="320" y2="158" marker-end="url(#dg-k02-geo-arr)"/>
+          <text class="t-head" x="170" y="88" text-anchor="end">1</text>
+          <text class="t-head" x="304" y="150" text-anchor="end">*</text>
+          <line class="line" x1="610" y1="64" x2="460" y2="158" marker-end="url(#dg-k02-geo-arr)"/>
+          <text class="t-head" x="610" y="88">1</text>
+          <text class="t-head" x="476" y="150">*</text>
+          <line class="line" x1="170" y1="185" x2="298" y2="185" marker-end="url(#dg-k02-geo-arr)"/>
+          <text class="t-head" x="180" y="178">1</text>
+          <text class="t-head" x="288" y="178" text-anchor="end">*</text>
+          <line class="line" x1="610" y1="185" x2="482" y2="185" marker-end="url(#dg-k02-geo-arr)"/>
+          <text class="t-head" x="600" y="178" text-anchor="end">1</text>
+          <text class="t-head" x="492" y="178">*</text>
+          <line class="line" x1="390" y1="330" x2="390" y2="212" marker-end="url(#dg-k02-geo-arr)"/>
+          <text class="t-head" x="402" y="322">1</text>
+          <text class="t-head" x="402" y="232">*</text>
+          <line class="line-accent" x1="690" y1="330" x2="690" y2="209" marker-end="url(#dg-k02-geo-arr-act)"/>
+          <text class="t-head" x="702" y="322">1</text>
+          <text class="t-head" x="702" y="228">*</text>
+          <text class="t-head hl" x="702" y="274">aktivní</text>
+          <line class="line-bad" x1="610" y1="352" x2="467" y2="352" marker-end="url(#dg-k02-geo-arr-bad)" stroke-dasharray="7 5"/>
+          <text class="t-head" x="600" y="344" text-anchor="end">1</text>
+          <text class="t-head" x="477" y="344">*</text>
+          <text class="t-small" x="538" y="374" text-anchor="middle">neaktivní</text>
+        </svg>
+        <figcaption>Z Geography vedou do Sales dvě cesty: přes Customer (aktivní, oranžově) a přes Store (neaktivní, čárkovaně červeně).</figcaption>
+      </figure>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Aktivní může být jen jedna cesta</strong>Druhou relaci model ponechá <strong>neaktivní</strong> a v diagramu ji zobrazí čárkovaně.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Vznikl přechodový vztah</strong>Dimenze se odkazují na jinou dimenzi. To by v modelu být nemělo, dimenze by na sebe odkazovat neměly.</div></div>
+
+      <p>Řešení jsou dvě:</p>
+      <ul>
+        <li><strong>Denormalizace:</strong> atributy z Geography přesuňte přímo do dimenzí Customer a Store a Geography z modelu odstraňte.</li>
+        <li><strong>USERELATIONSHIP:</strong> neaktivní relaci nechte v modelu a zapněte ji jen v mírách, které ji potřebují. Funkci <code>USERELATIONSHIP</code> používáte uvnitř <code>CALCULATE</code> (viz <a href="kapitola_05_calculate.html">kapitola 5</a>).</li>
+      </ul>
+
+      <h3>Řešení denormalizací</h3>
+      <p>Customer i Store dostanou vlastní sloupce Continent, City, State a CountryRegion. Můžete je dotáhnout počítaným sloupcem:</p>
+      <div class="code-block" data-title="počítaný sloupec v tabulce Customer"><pre>
+City =
+RELATED ( Geography[CityName] )
+</pre></div>
+      <figure class="figure diagram">
+        <svg viewBox="0 0 760 375" role="img" aria-labelledby="dg-k02-denorm">
+          <title id="dg-k02-denorm">Model po denormalizaci: Customer a Store mají vlastní sloupce Continent, City, State a CountryRegion, tabulka Geography zmizela</title>
+          <defs><marker id="dg-k02-denorm-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <rect class="box-fact" x="280" y="170" width="180" height="50" rx="4"/>
+          <text class="t-head" x="370.0" y="200.0" text-anchor="middle">Sales</text>
+          <rect class="box-dim" x="30" y="20" width="160" height="44" rx="4"/>
+          <text class="t-head" x="110.0" y="47.0" text-anchor="middle">Promotion</text>
+          <rect class="box-dim" x="290" y="20" width="160" height="44" rx="4"/>
+          <text class="t-head" x="370.0" y="47.0" text-anchor="middle">Date</text>
+          <rect class="box-dim" x="30" y="173" width="160" height="44" rx="4"/>
+          <text class="t-head" x="110.0" y="200.0" text-anchor="middle">Product</text>
+          <rect class="box-dim" x="560" y="10" width="180" height="150" rx="4"/>
+          <text class="t-head" x="578" y="40">Customer</text>
+          <text class="t-head hl" x="578" y="70">Continent</text>
+          <text class="t-head hl" x="578" y="94">City</text>
+          <text class="t-head hl" x="578" y="118">State</text>
+          <text class="t-head hl" x="578" y="142">CountryRegion</text>
+          <rect class="box-dim" x="560" y="215" width="180" height="150" rx="4"/>
+          <text class="t-head" x="578" y="245">Store</text>
+          <text class="t-head hl" x="578" y="275">Continent</text>
+          <text class="t-head hl" x="578" y="299">City</text>
+          <text class="t-head hl" x="578" y="323">State</text>
+          <text class="t-head hl" x="578" y="347">CountryRegion</text>
+          <line class="line" x1="140" y1="64" x2="300" y2="168" marker-end="url(#dg-k02-denorm-arr)"/>
+          <text class="t-head" x="150" y="88">1</text>
+          <text class="t-head" x="284" y="150" text-anchor="end">*</text>
+          <line class="line" x1="370" y1="64" x2="370" y2="168" marker-end="url(#dg-k02-denorm-arr)"/>
+          <text class="t-head" x="382" y="86">1</text>
+          <text class="t-head" x="382" y="160">*</text>
+          <line class="line" x1="190" y1="195" x2="278" y2="195" marker-end="url(#dg-k02-denorm-arr)"/>
+          <text class="t-head" x="200" y="188">1</text>
+          <text class="t-head" x="268" y="188" text-anchor="end">*</text>
+          <line class="line" x1="558" y1="110" x2="462" y2="180" marker-end="url(#dg-k02-denorm-arr)"/>
+          <text class="t-head" x="548" y="102" text-anchor="end">1</text>
+          <text class="t-head" x="470" y="160" text-anchor="end">*</text>
+          <line class="line" x1="558" y1="290" x2="462" y2="212" marker-end="url(#dg-k02-denorm-arr)"/>
+          <text class="t-head" x="548" y="312" text-anchor="end">1</text>
+          <text class="t-head" x="482" y="250">*</text>
+          <text class="t-head hl" x="30" y="352">atributy převzaté z Geography</text>
+        </svg>
+        <figcaption>Po denormalizaci nesou Customer i Store atributy převzaté z Geography (oranžově) a model je znovu hvězda.</figcaption>
+      </figure>
+      <p>Stejný sloupec vytvoříte i v tabulce Store. Potom Geography z modelu zmizí a model je zpět ve tvaru hvězdy.</p>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Denormalizací vzniknou <strong>dvě oddělené lokality</strong>. Zákazníky a prodejny už neuvidíte přes stejnou lokaci: průřez nad <code>Customer[City]</code> nefiltruje prodejny a naopak.</div></div>
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Lepší je sloučit tabulky už v Power Query než počítanými sloupci. Počítané sloupce zvětšují model a počítají se při každé aktualizaci.</div></div>
+    </div>
+
+    <!-- 2.6 -->
+    <div class="section" id="sec-obousmerne" data-toc="Oboustranné filtry">
+      <div class="section-header"><div class="section-num">2.6</div><h2>Oboustranné filtry a pravidla pro relace</h2></div>
+      <p>Nejednoznačnost nevzniká jen přechodovými vztahy. Stačí oboustranný křížový filtr. Představte si model s tabulkami Customer, Product, Date, Sales a Purchases (nákupy). Product i Date jsou napojené na Sales i na Purchases. Relace Product–Sales má oboustranný filtr.</p>
+      <p>Když chcete oboustranný filtr i na relaci Date–Sales, vedly by ze Sales do Purchases dvě cesty: přes Product i přes Date. Power BI Desktop to nedovolí a relaci nabídne jen jako jednosměrnou:</p>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 790 395" role="img" aria-labelledby="dg-k02-bidi">
+          <title id="dg-k02-bidi">Model s tabulkami Customer, Sales, Product, Date a Purchases: relace Product–Sales má oboustranný filtr, druhý oboustranný filtr Date–Sales je zakázaný</title>
+          <defs><marker id="dg-k02-bidi-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker><marker id="dg-k02-bidi-arr-acc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker><marker id="dg-k02-bidi-arr-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="box-bad"/></marker></defs>
+          <rect class="box-dim" x="20" y="178" width="150" height="44" rx="4"/>
+          <text class="t-head" x="95.0" y="205.0" text-anchor="middle">Customer</text>
+          <rect class="box-fact" x="250" y="175" width="160" height="50" rx="4"/>
+          <text class="t-head" x="330.0" y="205.0" text-anchor="middle">Sales</text>
+          <rect class="box-dim" x="410" y="20" width="160" height="44" rx="4"/>
+          <text class="t-head" x="490.0" y="47.0" text-anchor="middle">Product</text>
+          <rect class="box-dim" x="410" y="336" width="160" height="44" rx="4"/>
+          <text class="t-head" x="490.0" y="363.0" text-anchor="middle">Date</text>
+          <rect class="box-fact" x="610" y="175" width="160" height="50" rx="4"/>
+          <text class="t-head" x="690.0" y="205.0" text-anchor="middle">Purchases</text>
+          <line class="line" x1="170" y1="200" x2="248" y2="200" marker-end="url(#dg-k02-bidi-arr)"/>
+          <text class="t-head" x="180" y="193">1</text>
+          <text class="t-head" x="240" y="193" text-anchor="end">*</text>
+          <line class="line-accent" x1="440" y1="66" x2="345" y2="173" marker-start="url(#dg-k02-bidi-arr-acc)" marker-end="url(#dg-k02-bidi-arr-acc)"/>
+          <text class="t-head hl" x="452" y="90">1</text>
+          <text class="t-head hl" x="350" y="160" text-anchor="end">*</text>
+          <text class="t-head hl" x="380" y="108" text-anchor="end">oboustranný filtr</text>
+          <line class="line" x1="540" y1="64" x2="640" y2="173" marker-end="url(#dg-k02-bidi-arr)"/>
+          <text class="t-head" x="590" y="92">1</text>
+          <text class="t-head" x="636" y="150">*</text>
+          <line class="line" x1="540" y1="336" x2="640" y2="227" marker-end="url(#dg-k02-bidi-arr)"/>
+          <text class="t-head" x="572" y="328">1</text>
+          <text class="t-head" x="636" y="252">*</text>
+          <line class="line-bad" x1="440" y1="334" x2="345" y2="227" marker-start="url(#dg-k02-bidi-arr-bad)" marker-end="url(#dg-k02-bidi-arr-bad)" stroke-dasharray="7 5"/>
+          <text class="t-head" x="452" y="326">1</text>
+          <text class="t-head" x="350" y="246" text-anchor="end">*</text>
+          <rect class="box-bad" x="108" y="284" width="262" height="28" rx="4"/>
+          <text class="t-head" x="239" y="303" text-anchor="middle">druhý oboustranný – zakázáno</text>
+        </svg>
+        <figcaption>Oboustranný filtr Product–Sales (oranžově) otevírá cestu ze Sales do Purchases. Druhý oboustranný filtr přes Date (červeně čárkovaně) by vytvořil druhou cestu, proto ho Desktop nedovolí.</figcaption>
+      </figure>
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>„Relace, kterou vytváříte, vám umožňuje filtrovat Purchases podle Sales, ale Power BI Desktop povoluje jenom jednu cestu pro filtr mezi tabulkami v datovém modelu. Deaktivujte stávající relace mezi tabulkami nebo změňte směr jejich filtru. Tuto relaci jde přidat jako jednosměrný filtr.“</div></div>
+
+      <p>Desktop volí kratší cestu. Jakmile hrozí, že dvě cesty budou stejně dlouhé, oboustranný filtr už nastavit nedovolí. Ve složitém modelu ale nemusí cesty vyhodnotit tak, jak čekáte. Oboustranné filtrování je proto nebezpečné:</p>
+      <ul>
+        <li>může zhoršit výkon modelu,</li>
+        <li>mnoho obousměrných filtrů ztěžuje vyhodnocení některých měr,</li>
+        <li>v modelu se může objevit nejednoznačnost,</li>
+        <li>v Excelu (Power Pivot) oboustranné relace nejsou.</li>
+      </ul>
+
+      <h3>Pravidla pro vytváření relací</h3>
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Jednoduché star schema</h4>
+          <div class="sub">jedna faktová tabulka</div>
+          <ul>
+            <li>Oboustranné filtrování zde použít lze.</li>
+            <li>Opatrně ale na výkon.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Jakýkoliv jiný model</h4>
+          <div class="sub">i víc hvězd (víc faktových tabulek)</div>
+          <ul>
+            <li>Držte vazby jednosměrné.</li>
+            <li>Oboustranné filtrování jen tehdy, když je opravdu nutné.</li>
+            <li>Ve složitých modelech hrozí chybné výpočty kvůli nadměrnému filtrování (<em>overfiltering</em>).</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div><strong>Nikdy nepracujte s nejednoznačným modelem.</strong> Nejednoznačnost není vždy na první pohled vidět a engine ji může po svém vyhodnotit, jako by žádná nebyla. Výsledky pak vypadají věrohodně, a přesto jsou špatně.</div></div>
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Oboustranný filtr má smysl hlavně u vazby M:N přes <a href="#sec-premostovaci">propojovací tabulku</a>. Místo trvalého nastavení na relaci ho lze zapnout jen v jedné míře funkcí <code>CROSSFILTER</code> (viz <a href="kapitola_05_calculate.html">kapitola 5</a>).</div></div>
+    </div>
+
+    <!-- 2.7 -->
+    <div class="section" id="sec-mn" data-toc="Relace M:N">
+      <div class="section-header"><div class="section-num">2.7</div><h2>Relace M:N <span class="badge-adv">Pokročilé</span></h2></div>
+      <p>Vazba M:N (mnoho k mnoha) znamená, že jedné hodnotě na jedné straně odpovídá víc řádků na druhé straně a naopak. Ve sloupci, přes který tabulky propojujete, tedy nejsou jedinečné hodnoty ani na jedné straně. Power BI umí takovou relaci vytvořit přímo (kardinalita M:N), chová se ale jinak než relace 1:N (viz <a href="#sec-mn-chovani">níže</a>). Proto se M:N obvykle modeluje pomocí relací 1:N a pomocné tabulky:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Situace</th><th>Příklady</th><th>Řešení</th></tr></thead>
+        <tbody>
+          <tr><td>Dvě <strong>faktové tabulky</strong> s různou granularitou</td><td>zákazníci a prodeje po státech, skutečnost po dnech a plán po měsících</td><td><strong>společná dimenze</strong> (stát, měsíc), na kterou jsou obě tabulky napojené</td></tr>
+          <tr><td>Dvě <strong>dimenze</strong>, kde řádku každé z nich může odpovídat víc řádků té druhé</td><td>zákazník má víc účtů a účet víc zákazníků; produkt je ve více kategoriích a kategorie má víc produktů; zaměstnanec pracuje na více projektech a projekt má víc lidí</td><td><strong><a href="#sec-premostovaci">propojovací tabulka</a></strong> s dvojicemi klíčů</td></tr>
+        </tbody>
+      </table></div>
+      <h3>M:N mezi faktovými tabulkami</h3>
+      <p>V příkladu jsou to dvě tabulky s různou granularitou:</p>
+      <ul>
+        <li><strong>Zákazníci</strong> se sloupci Město, Stát (Zákazníci) a Zákazníci (počet zákazníků),</li>
+        <li><strong>Prodeje</strong> se sloupci Kanál, Stát (Prodeje) a Prodej.</li>
+      </ul>
+      <p>Obě tabulky mají sloupec se státem, ale v žádné z nich není každý stát jen jednou. Jsou dvě možnosti, jak je propojit:</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">✅ Společná dimenze</button>
+          <button class="tab-btn" type="button">Přímá relace M:N</button>
+        </div>
+
+        <div class="tab-panel">
+          <p>Vytvoříte tabulku <strong>Stát</strong>, kde je každý stát právě jednou. Ta je stranou 1 obou relací a filtr z ní teče do Zákazníků i do Prodejů. Model má tvar hvězdy a Microsoft ho doporučuje místo přímé relace M:N mezi faktovými tabulkami.</p>
+          <figure class="figure diagram">
+            <svg viewBox="0 0 760 135" role="img" aria-labelledby="dg-k02-common">
+          <title id="dg-k02-common">Tabulka Stát uprostřed, napojená relací 1:N na tabulku Zákazníci vlevo i na tabulku Prodeje vpravo</title>
+          <defs><marker id="dg-k02-common-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <rect class="box" x="10" y="10" width="210" height="120" rx="4"/>
+          <rect class="box-navy" x="10" y="10" width="210" height="34" rx="4"/>
+          <text class="t-head t-light" x="24" y="33">Zákazníci</text>
+          <text x="24" y="64">Město</text>
+          <text x="24" y="90">Stát (Zákazníci)</text>
+          <text x="24" y="116">Zákazníci</text>
+          <rect class="box" x="290" y="10" width="180" height="68" rx="4"/>
+          <rect class="hl" x="290" y="10" width="180" height="34" rx="4"/>
+          <text class="t-head t-light" x="304" y="33">Stát</text>
+          <text x="304" y="64">Stát</text>
+          <rect class="box" x="540" y="10" width="210" height="120" rx="4"/>
+          <rect class="box-navy" x="540" y="10" width="210" height="34" rx="4"/>
+          <text class="t-head t-light" x="554" y="33">Prodeje</text>
+          <text x="554" y="64">Kanál</text>
+          <text x="554" y="90">Prodej</text>
+          <text x="554" y="116">Stát (Prodeje)</text>
+          <line class="line" x1="290" y1="64" x2="222" y2="64" marker-end="url(#dg-k02-common-arr)"/>
+          <text class="t-head" x="280" y="56" text-anchor="end">1</text>
+          <text class="t-head" x="232" y="56">*</text>
+          <line class="line" x1="470" y1="64" x2="538" y2="64" marker-end="url(#dg-k02-common-arr)"/>
+          <text class="t-head" x="480" y="56">1</text>
+          <text class="t-head" x="528" y="56" text-anchor="end">*</text>
+        </svg>
+            <figcaption>Dimenze Stát je stranou 1 obou relací a filtr z ní teče do obou faktových tabulek.</figcaption>
+          </figure>
+          <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Dimenze Stát</strong>Seznam států, každý jen jednou.</div></div>
+          <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Relace 1:N</strong>Stát 1 → * Zákazníci a Stát 1 → * Prodeje.</div></div>
+          <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Do vizuálu sloupec z dimenze</strong>Jen <code>'Stát'[Stát]</code> filtruje obě faktové tabulky.</div></div>
+          <p>Dimenzi můžete vytvořit jako počítanou tabulku, která spojí státy z obou faktových tabulek a odstraní duplicity:</p>
+          <div class="code-block" data-title="počítaná tabulka"><pre>
+Stát =
+DISTINCT (
+    UNION (
+        DISTINCT ( 'Zákazníci'[Stát (Zákazníci)] ),
+        DISTINCT ( Prodeje[Stát (Prodeje)] )
+    )
+)
+</pre></div>
+          <p>Vnější <code>DISTINCT</code> je nutný, protože <code>UNION</code> duplicity neodstraňuje: stát, který je v obou tabulkách, by se jinak objevil dvakrát a tabulka by nemohla být stranou 1 relace. Výsledný sloupec převezme název z první tabulky v <code>UNION</code>, takže ho v datovém zobrazení můžete přejmenovat na <code>Stát</code>.</p>
+        </div>
+
+        <div class="tab-panel">
+          <p>Bez dimenze lze tabulky propojit přímo: relace M:N mezi sloupci <code>Stát (Zákazníci)</code> a <code>Stát (Prodeje)</code> s filtrem oběma směry. Výsledek ale záleží na tom, který sloupec dáte do vizuálu:</p>
+          <figure class="figure diagram">
+            <svg viewBox="0 0 760 135" role="img" aria-labelledby="dg-k02-mn">
+          <title id="dg-k02-mn">Tabulky Zákazníci a Prodeje propojené přímo relací M:N mezi sloupci se státem, s filtrem oběma směry</title>
+          <defs><marker id="dg-k02-mn-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <rect class="box" x="10" y="10" width="210" height="120" rx="4"/>
+          <rect class="box-navy" x="10" y="10" width="210" height="34" rx="4"/>
+          <text class="t-head t-light" x="24" y="33">Zákazníci</text>
+          <text x="24" y="64">Město</text>
+          <text x="24" y="90">Stát (Zákazníci)</text>
+          <text x="24" y="116">Zákazníci</text>
+          <rect class="box" x="540" y="10" width="210" height="120" rx="4"/>
+          <rect class="box-navy" x="540" y="10" width="210" height="34" rx="4"/>
+          <text class="t-head t-light" x="554" y="33">Prodeje</text>
+          <text x="554" y="64">Kanál</text>
+          <text x="554" y="90">Prodej</text>
+          <text x="554" y="116">Stát (Prodeje)</text>
+          <line class="line-accent" x1="224" y1="78" x2="536" y2="78" marker-start="url(#dg-k02-mn-arr)" marker-end="url(#dg-k02-mn-arr)"/>
+          <text class="t-head" x="236" y="66">*</text>
+          <text class="t-head" x="524" y="66" text-anchor="end">*</text>
+          <text class="t-small" x="380" y="102" text-anchor="middle">Stát · M:N · oba směry</text>
+        </svg>
+            <figcaption>Přímá relace M:N mezi sloupci se státem, filtr teče oběma směry.</figcaption>
+          </figure>
+          <div class="table-row">
+          <div class="table-wrap"><table class="compact">
+            <thead><tr><th>Stát (Zákazníci)</th><th class="n">Zákazníci</th><th class="n">Prodej</th></tr></thead>
+            <tbody>
+              <tr><td>Belgie</td><td class="n">2 400</td><td class="n"></td></tr>
+              <tr><td>Německo</td><td class="n">11 700</td><td class="n">140</td></tr>
+              <tr><td>Polsko</td><td class="n">1 900</td><td class="n">100</td></tr>
+              <tr class="total"><td>Celkem</td><td class="n">16 000</td><td class="n">300</td></tr>
+            </tbody>
+          </table></div>
+          <div class="table-wrap"><table class="compact">
+            <thead><tr><th>Stát (Prodeje)</th><th class="n">Zákazníci</th><th class="n">Prodej</th></tr></thead>
+            <tbody>
+              <tr><td>Česko</td><td class="n"></td><td class="n">60</td></tr>
+              <tr><td>Německo</td><td class="n">11 700</td><td class="n">140</td></tr>
+              <tr><td>Polsko</td><td class="n">1 900</td><td class="n">100</td></tr>
+              <tr class="total"><td>Celkem</td><td class="n">16 000</td><td class="n">300</td></tr>
+            </tbody>
+          </table></div>
+          </div>
+          <ul>
+            <li><strong>Filtr funguje oběma směry.</strong> Stát z kterékoliv tabulky filtruje i tu druhou.</li>
+            <li><strong>Nespárované hodnoty nemají prázdný řádek.</strong> V levé tabulce chybí prodej 60 za Česko, protože Česko v Zákaznících není. V pravé chybí 2 400 zákazníků z Belgie. Řádek Celkem je ale nefiltrovaný, a proto je v obou tabulkách 16 000 a 300. Součet řádků tak nesedí s celkem (prodeje 140 + 100 = 240, ne 300).</li>
+            <li><strong>Jiná granularita.</strong> Když vizuál rozpadnete na Kanál nebo Město, druhá tabulka nemá podle čeho se rozdělit a jen opakuje stejné hodnoty za stát.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3 id="sec-premostovaci">M:N mezi dimenzemi: propojovací tabulka</h3>
+      <p>Jeden zákazník může mít víc účtů a jeden účet může patřit víc zákazníkům (společný účet). Mezi dimenzemi <strong>Zákazník</strong> a <strong>Účet</strong> proto stojí <strong>propojovací</strong> (přemosťovací, <em>bridging</em>) tabulka <strong>Zákazník-Účet</strong>. Obsahuje jen dvojice klíčů a žádný sloupec pro míry (tzv. <em>factless</em> faktová tabulka). Transakce jsou napojené na Účet.</p>
+      <figure class="figure diagram">
+        <svg viewBox="0 0 760 150" role="img" aria-labelledby="dg-k02-bridge">
+          <title id="dg-k02-bridge">Model Zákazník, Zákazník-Účet, Účet a Transakce: Zákazník i Účet jsou stranou 1 relace k propojovací tabulce Zákazník-Účet, Účet je stranou 1 relace k Transakcím. Filtr ze Zákazníka dojde do propojovací tabulky, ale do Účtu už ne.</title>
+          <defs><marker id="dg-k02-bridge-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <rect class="box-dim" x="10" y="30" width="140" height="58" rx="4"/>
+          <text class="t-head" x="80" y="54" text-anchor="middle">Zákazník</text>
+          <text class="t-small" x="80" y="74" text-anchor="middle">CustomerKey · Jméno</text>
+          <rect class="box-grey" x="210" y="30" width="170" height="58" rx="4"/>
+          <text class="t-head" x="295" y="54" text-anchor="middle">Zákazník-Účet</text>
+          <text class="t-small" x="295" y="74" text-anchor="middle">CustomerKey · AccountKey</text>
+          <rect class="box-dim" x="440" y="30" width="130" height="58" rx="4"/>
+          <text class="t-head" x="505" y="54" text-anchor="middle">Účet</text>
+          <text class="t-small" x="505" y="74" text-anchor="middle">AccountKey</text>
+          <rect class="box-fact" x="630" y="30" width="120" height="58" rx="4"/>
+          <text class="t-head" x="690" y="54" text-anchor="middle">Transakce</text>
+          <text class="t-small" x="690" y="74" text-anchor="middle">AccountKey · Částka</text>
+          <line class="line" x1="150" y1="59" x2="208" y2="59" marker-end="url(#dg-k02-bridge-arr)"/>
+          <text class="t-head" x="156" y="52">1</text>
+          <text class="t-head" x="198" y="52">*</text>
+          <line class="line" x1="440" y1="59" x2="382" y2="59" marker-end="url(#dg-k02-bridge-arr)"/>
+          <text class="t-head" x="428" y="52">1</text>
+          <text class="t-head" x="386" y="52">*</text>
+          <line class="line" x1="570" y1="59" x2="628" y2="59" marker-end="url(#dg-k02-bridge-arr)"/>
+          <text class="t-head" x="576" y="52">1</text>
+          <text class="t-head" x="618" y="52">*</text>
+          <line class="line-bad" x1="385" y1="112" x2="436" y2="112"/>
+          <text class="t-small" x="410" y="134" text-anchor="middle">filtr sem neprojde</text>
+        </svg>
+        <figcaption>Zákazník i Účet jsou stranou 1 relace k propojovací tabulce. Filtr ze Zákazníka dojde do tabulky Zákazník-Účet, ale dál do Účtu (červeně) proti směru relace neprojde.</figcaption>
+      </figure>
+      <p>Bez dalšího nastavení dostanete u každého zákazníka stejné číslo:</p>
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Zákazník</th><th class="n">Částka</th></tr></thead>
+        <tbody>
+          <tr><td>Lukáš</td><td class="n">5 000</td></tr>
+          <tr><td>Marek</td><td class="n">5 000</td></tr>
+          <tr><td>Pavel</td><td class="n">5 000</td></tr>
+          <tr><td>Robert</td><td class="n">5 000</td></tr>
+          <tr class="total"><td>Celkem</td><td class="n">5 000</td></tr>
+        </tbody>
+      </table></div>
+      <p>Filtr ze Zákazníka se zastaví na tabulce Zákazník-Účet, protože relace s Účtem vede opačným směrem. Do Transakcí tak žádný filtr nedoteče a každý zákazník vidí součet všech transakcí. Filtr se dá propustit třemi způsoby:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Způsob</th><th>Kde platí</th><th>Na co si dát pozor</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Oboustranný filtr</strong> na relaci Účet – Zákazník-Účet</td><td>v celém modelu</td><td>Může vnést nejednoznačnost a zpomalit model (viz <a href="#sec-obousmerne">2.6</a>). Tady je ale oboustranný filtr typicky oprávněný.</td></tr>
+          <tr><td><code>CROSSFILTER</code> v míře</td><td>jen v jedné míře</td><td>Filtr se propustí, jen když se něco filtruje. Účty bez zákazníka se započítají do celkového součtu (viz <a href="kapitola_05_calculate.html#sec-relace">kapitola 5.14</a>).</td></tr>
+          <tr><td>Tabulka Zákazník-Účet jako filtr v <code>CALCULATE</code></td><td>jen v jedné míře</td><td>V součtu je jen to, co filtrem prošlo. U velkých tabulek může být pomalejší (viz <a href="kapitola_05_calculate.html#sec-expandovana">kapitola 5.16</a>).</td></tr>
+        </tbody>
+      </table></div>
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Součty u M:N nejsou aditivní.</strong> Společný účet se po propuštění filtru započítá u každého svého zákazníka, v řádku Celkem ale jen jednou. Součet řádků proto může být vyšší než celkový součet. Není to chyba, transakce opravdu patří oběma zákazníkům. Jen to uživatelům sestavy vysvětlete.</div></div>
+
+      <h3>Jak propojovací tabulku vytvořit</h3>
+      <p>Dvojice zákazník–účet obvykle přijdou ze zdroje, třeba z tabulky vlastníků účtů. Z ní stačí ponechat dva klíčové sloupce a odstranit duplicity, aby každá dvojice byla v tabulce jen jednou.</p>
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">✅ Power Query</button>
+          <button class="tab-btn" type="button">DAX</button>
+        </div>
+        <div class="tab-panel">
+          <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Odkaz na zdrojový dotaz</strong>Pravým tlačítkem na dotaz <em>Vlastníci</em> › <em>Odkaz</em> a nový dotaz přejmenujte na Zákazník-Účet.</div></div>
+          <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Odebrat ostatní sloupce</strong>Označte CustomerKey a AccountKey a na kartě Domů zvolte <em>Odebrat sloupce › Odebrat ostatní sloupce</em>.</div></div>
+          <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Odebrat duplicity</strong>Označte oba sloupce a zvolte <em>Odebrat řádky › Odebrat duplicity</em>.</div></div>
+          <div class="code-block" data-lang="M" data-title="výsledný dotaz Zákazník-Účet"><pre>
+let
+    Zdroj = Vlastníci,
+    Klíče = Table.SelectColumns ( Zdroj, { "CustomerKey", "AccountKey" } ),
+    Unikátní = Table.Distinct ( Klíče )
+in
+    Unikátní
+</pre></div>
+          <p>Když dvojice přicházejí z více tabulek (například majitelé a disponenti účtů), nejdřív je spojte příkazem <em>Připojit dotazy</em> (<code>Table.Combine</code>) a duplicity odeberte až potom.</p>
+        </div>
+        <div class="tab-panel">
+          <p>Jako počítaná tabulka: <code>SELECTCOLUMNS</code> ponechá dva klíče a <code>DISTINCT</code> odstraní duplicitní dvojice.</p>
+          <div class="code-block" data-title="počítaná tabulka"><pre>
+Zákazník-Účet =
+DISTINCT (
+    SELECTCOLUMNS (
+        'Vlastníci',
+        "CustomerKey", 'Vlastníci'[CustomerKey],
+        "AccountKey", 'Vlastníci'[AccountKey]
+    )
+)
+</pre></div>
+          <p>Z více tabulek je spojí <code>UNION</code>, stejně jako u dimenze Stát výše:</p>
+          <div class="code-block" data-title="počítaná tabulka ze dvou zdrojů"><pre>
+Zákazník-Účet =
+DISTINCT (
+    UNION (
+        SELECTCOLUMNS (
+            'Majitelé',
+            "CustomerKey", 'Majitelé'[CustomerKey],
+            "AccountKey", 'Majitelé'[AccountKey]
+        ),
+        SELECTCOLUMNS (
+            'Disponenti',
+            "CustomerKey", 'Disponenti'[CustomerKey],
+            "AccountKey", 'Disponenti'[AccountKey]
+        )
+    )
+)
+</pre></div>
+          <p><code>UNION</code> skládá sloupce podle pořadí, ne podle názvu. <code>SELECTCOLUMNS</code> proto u obou tabulek vybere klíče ve stejném pořadí.</p>
+        </div>
+      </div>
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Přednost má Power Query: tabulka se zkomprimuje lépe než počítaná a pomocný dotaz <em>Vlastníci</em> nemusíte načítat do modelu (vypněte u něj <em>Povolit načtení</em>).</div></div>
+
+      <h3 id="sec-mn-chovani">Jak se relace M:N chová</h3>
+      <p>Relace s kardinalitou M:N je vždy <strong>slabá</strong> (<em>limited</em>), i když jsou hodnoty v jednom ze sloupců jedinečné. To má tyto důsledky:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Vlastnost</th><th>Co to znamená</th></tr></thead>
+        <tbody>
+          <tr><td>Hodnoty nemusí být jedinečné</td><td>Relační tabulku si model vytvoří na pozadí až při dotazu.</td></tr>
+          <tr><td>Bez prázdného řádku</td><td>M:N spojuje tabulky jako <em>inner join</em>, relace 1:N jako <em>left outer join</em>. Nespárované řádky ani řádky s prázdnou hodnotou ve sloupci relace ve výsledku nevidíte.</td></tr>
+          <tr><td>Nefunguje <code>RELATED</code></td><td>Jednomu řádku může odpovídat více řádků druhé tabulky, takže neexistuje jedna „související“ hodnota.</td></tr>
+          <tr><td><code>ALL</code> neodebere filtr</td><td>Filtr přicházející z ostatních tabulek propojených relací M:N zůstane.</td></tr>
+          <tr><td>Pomalejší než 1:N</td><td>Nejrychlejší je relace 1:N, pak M:N přes propojovací tabulku, nejpomalejší je kardinalita M:N.</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Kde to jde, nahraďte přímou relaci M:N společnou dimenzí. Je rychlejší, chová se předvídatelně a do vizuálu dáváte jeden sloupec, který filtruje obě faktové tabulky.</div></div>
+    </div>
+
+    <!-- 2.8 -->
+    <div class="section" id="sec-zvyky" data-toc="Dobré zvyky">
+      <div class="section-header"><div class="section-num">2.8</div><h2>Dobré zvyky při stavbě modelu</h2></div>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Star schema, ne snowflake</strong>Dimenze denormalizujte a relace 1:N držte jednosměrné.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Celočíselné klíče</strong>Místo textových klíčů a GUID používejte náhradní celočíselné klíče. Slovník sloupce je menší a relace rychlejší.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Skryté klíče a technické sloupce</strong>Uživatel má vidět jen to, co opravdu dává do vizuálů.</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Jen explicitní míry</strong>Každou agregaci napište jako míru a číselné sloupce pak skryjte. Podrobněji v <a href="kapitola_03_sloupce_miry.html">kapitole 3</a>.</div></div>
+      <div class="step"><div class="step-num">5</div><div class="step-content"><strong>Tabulka měr a složky zobrazení</strong>Míry mějte pohromadě a pojmenujte je srozumitelně, bez zkratek.</div></div>
+      <div class="step"><div class="step-num">6</div><div class="step-content"><strong>Vlastní datumová tabulka</strong>Bez děr v datech a označená jako tabulka kalendářních dat. Automatické časové měřítko vypněte. Viz <a href="kapitola_07_cas.html">kapitola 7</a>.</div></div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div>Co nikdo nepoužívá, z modelu odstraňte. Model se zmenší, zrychlí a snáz se v něm vyznáte.</div></div>
+
+      <h3>Kontrolní seznam: ověření hotového modelu</h3>
+      <p>Než nad modelem začnete psát míry, projděte ho podle tohoto seznamu. Chyby v modelu se v DAX špatně hledají, protože výsledky často jen „trochu nesedí“.</p>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Kardinalita a směr relací</strong>V diagramu modelu má každá relace dimenze–fakt kardinalitu 1:N, dimenze je na straně 1 a filtr teče jedním směrem k faktům. Každou relaci M:N a každý oboustranný filtr umíte zdůvodnit.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Referenční integrita</strong>Každý klíč z faktové tabulky existuje v dimenzi. Když ne, objeví se ve vizuálu podle dimenze <strong>prázdný řádek</strong> (BLANK), pod který spadnou všechny „osiřelé“ řádky faktů. Prázdný řádek je signál, že dimenze nemá všechny hodnoty nebo že je ve faktech neplatný klíč.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Test šíření filtru</strong>Dejte do tabulky sloupec z každé dimenze zvlášť a vedle něj míru nad faktovou tabulkou. Když se ve všech řádcích opakuje stejné číslo (celkový součet), filtr k faktům nedoteče: relace chybí, je neaktivní, nebo vede špatným směrem.</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Skryté klíče</strong>Cizí klíče ve faktové tabulce i technické sloupce jsou skryté. Uživatel filtruje sloupci z dimenze, ne klíčem z faktů, jinak by filtr nedorazil do ostatních faktových tabulek.</div></div>
+      <div class="step"><div class="step-num">5</div><div class="step-content"><strong>Označená datumová tabulka</strong>Tabulka Date je označená jako tabulka kalendářních dat, pokrývá celé roky bez děr a automatické časové měřítko je vypnuté.</div></div>
+
+      <p>Osiřelé řádky z bodu 2 spočítá jednoduchá míra. <code>RELATED</code> vrátí BLANK u každého řádku Sales, ke kterému v dimenzi Product neexistuje produkt:</p>
+      <div class="code-block" data-title="kontrolní míra"><pre>
+Orphan Sales Rows =
+COUNTROWS (
+    FILTER (
+        Sales,
+        ISBLANK ( RELATED ( 'Product'[ProductKey] ) )
+    )
+)
+</pre></div>
+      <p>Správně postavený model vrátí BLANK, tedy žádný osiřelý řádek. Míru po kontrole z modelu smažte.</p>
+    </div>
+
+    <!-- 2.9 -->
+    <div class="section" id="sec-rezimy" data-toc="Režimy připojení">
+      <div class="section-header"><div class="section-num">2.9</div><h2>Napojení dat a ukládání</h2></div>
+      <p>Způsob napojení určuje, kde data leží a kdo nese zátěž výpočtu. Režimy dělíme na <strong>neživé</strong> (data se kopírují do modelu) a <strong>živé</strong> (každý dotaz jde do zdroje).</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Import</button>
+          <button class="tab-btn" type="button">DirectQuery</button>
+          <button class="tab-btn" type="button">Direct Lake</button>
+          <button class="tab-btn" type="button">Live Connection</button>
+        </div>
+
+        <div class="tab-panel">
+          <p><span class="tag">neživé</span> <strong>Preferovaný režim.</strong> Nabízí nejvíc flexibility i výkonu.</p>
+          <ul>
+            <li>Data se fyzicky nahrají do modelu (VertiPaq). Limitem je RAM zařízení.</li>
+            <li>Umožňuje transformace dat v Power Query.</li>
+            <li>DAX se dotazuje do mezipaměti modelu, ne do zdroje.</li>
+            <li>Lze naimportovat i model Power Pivot z Excelu (Soubor → Importovat).</li>
+            <li>Malou tabulku (číselník, mapování) můžete zadat i ručně přes <strong>Domů → Zadat data</strong>.</li>
+          </ul>
+
+          <h3>Postup: import tabulek z SQL Serveru</h3>
+          <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Získat data → SQL Server</strong>Na kartě Domů zvolte <em>Získat data</em> a ze seznamu zdrojů <em>Databáze SQL Serveru</em>.</div></div>
+          <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Server a databáze</strong>Vyplňte název serveru (případně s instancí, například <code>sqlsrv01\DWH</code>) a databázi. Databáze je nepovinná, bez ní uvidíte v dalším kroku všechny databáze na serveru.</div></div>
+          <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Režim připojení: Import, nebo DirectQuery</strong>Ve stejném dialogu zvolte režim. Pro většinu modelů nechte Import. Pole pro vlastní příkaz SQL v části <em>Upřesňující možnosti</em> vyplňte, jen když chcete načíst data jedním vlastním dotazem (viz níže).</div></div>
+          <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Přihlášení</strong>Při prvním připojení vyberte způsob ověření (účet Windows, databázový účet nebo účet Microsoft). Desktop si ho pro daný server zapamatuje.</div></div>
+          <div class="step"><div class="step-num">5</div><div class="step-content"><strong>Navigátor: výběr tabulek</strong>Zaškrtněte tabulky nebo pohledy, které do modelu patří. Náhled vpravo ukáže prvních pár řádků.</div></div>
+          <div class="step"><div class="step-num">6</div><div class="step-content"><strong>Transformovat data</strong>Místo <em>Načíst</em> zvolte <em>Transformovat data</em>. Otevře se Editor Power Query, kde odeberete nepotřebné sloupce, nastavíte datové typy a tabulky přejmenujete.</div></div>
+          <div class="step"><div class="step-num">7</div><div class="step-content"><strong>Zavřít a použít</strong>Tlačítko na kartě Domů v Power Query načte data do modelu. Pak v zobrazení modelu zkontrolujte relace.</div></div>
+
+          <h3>Skládání dotazů: buď naklikat, nebo jeden dotaz SQL</h3>
+          <p>Rychlé načtení znamená, že server vrátí jen potřebné řádky a sloupce. Dojít k tomu můžete dvěma cestami, nekombinujte je:</p>
+          <div class="compare">
+            <div class="compare-card">
+              <h4>✅ Všechno naklikat v Power Query</h4>
+              <p>Vyberte tabulku nebo pohled a filtr řádků, odebrání sloupců a další kroky přidejte v editoru. Power Query je přeloží do jednoho dotazu SQL a pošle na server. Tomu se říká <strong>skládání dotazů</strong> (<em>query folding</em>).</p>
+            </div>
+            <div class="compare-card">
+              <h4>✅ Všechno v jednom dotazu SQL</h4>
+              <p>Napište vlastní dotaz, který už vrací jen potřebná data, a v Power Query za něj nepřidávejte další kroky. Ty se po vlastním dotazu do zdroje obvykle neposílají.</p>
+            </div>
+          </div>
+          <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Nekombinujte vlastní dotaz SQL s kroky v Power Query.</strong> Filtr přidaný za vlastní dotaz se nepřeloží do SQL. Server pošle celý výsledek dotazu a filtruje se až na vašem počítači nebo na bráně. Zda se krok skládá, zjistíte pravým tlačítkem na kroku: když je dostupná volba <em>Zobrazit nativní dotaz</em>, krok se do zdroje posílá. Pro složitější logiku je nejčistší požádat o pohled (view) přímo v databázi.</div></div>
+        </div>
+
+        <div class="tab-panel">
+          <p><span class="tag">živé</span> Dotaz jde přímo do databáze: DAX se přeloží do jazyka zdroje, například do SQL.</p>
+          <ul>
+            <li>Při otevření sestavy jsou vždy nejnovější data ze zdroje.</li>
+            <li>Každá interakce v sestavě znamená dotaz na zdroj, takže výkon závisí na zdroji.</li>
+            <li>Hodí se pro velké objemy dat, pro data, která se často mění, nebo pro data, která nesmí opustit zdroj.</li>
+            <li>Má omezení v modelování (například chybí automatické časové měřítko) a výsledek jednoho dotazu na zdroj smí mít nejvýš milion řádků.</li>
+          </ul>
+        </div>
+
+        <div class="tab-panel">
+          <p><span class="tag">jen Fabric</span> Režim pro zdroje ve Fabricu: Lakehouse, Warehouse, SQL database …</p>
+          <ul>
+            <li>Čte soubory Parquet z tabulek Delta přímo z OneLake, bez importu.</li>
+            <li>Používá engine VertiPaq jako Import, ale sloupce načte do paměti, až když je dotaz potřebuje.</li>
+            <li>Aktualizace jen přepne model na novou verzi dat a trvá sekundy.</li>
+          </ul>
+        </div>
+
+        <div class="tab-panel">
+          <p><span class="tag">živé</span> Živé napojení na publikovaný sémantický model nebo na Analysis Services.</p>
+          <ul>
+            <li>Data ani model neměníte.</li>
+            <li>Vytvoříte jen míry sestavy, které platí pouze v této sestavě.</li>
+            <li>K modelu ve službě se připojíte přes <strong>Získat data → Sémantické modely Power BI</strong>. Potřebujete k němu oprávnění <strong>Sestavení</strong> (<em>Build</em>).</li>
+          </ul>
+        </div>
+
+      </div>
+
+      <h3>Kde jsou data při jednotlivých režimech</h3>
+      <figure class="figure diagram">
+        <svg viewBox="0 0 800 350" role="img" aria-labelledby="dg-k02-modes">
+          <title id="dg-k02-modes">Tok dat pro režimy Import, DirectQuery, Direct Lake a Live: zdroj, VertiPaq a vizuály. Import drží ve VertiPaq kopii dat, DirectQuery jen schéma, Direct Lake načítá sloupce z OneLake na vyžádání a Live posílá dotazy rovnou na hotový model</title>
+          <defs><marker id="dg-k02-modes-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <text class="t-head" x="10" y="49">Import</text>
+          <rect class="box" x="150" y="24.0" width="190" height="40" rx="4"/>
+          <text x="245" y="49" text-anchor="middle">Zdroj</text>
+          <rect class="box" x="690" y="24" width="100" height="40" rx="4"/>
+          <text x="740" y="49" text-anchor="middle">Vizuály</text>
+          <rect class="box-navy" x="395" y="24" width="240" height="40" rx="4"/>
+          <text class="t-head t-light" x="515" y="49" text-anchor="middle">VertiPaq – kopie dat</text>
+          <line class="line" x1="340" y1="44" x2="393" y2="44" marker-end="url(#dg-k02-modes-arr)"/>
+          <line class="line" x1="635" y1="44" x2="688" y2="44" marker-end="url(#dg-k02-modes-arr)"/>
+          <line class="line-dash" x1="10" y1="88" x2="790" y2="88"/>
+          <text class="t-head hl" x="10" y="135">DirectQuery</text>
+          <rect class="box" x="150" y="110.0" width="190" height="40" rx="4"/>
+          <text x="245" y="135" text-anchor="middle">Zdroj</text>
+          <rect class="box" x="690" y="110" width="100" height="40" rx="4"/>
+          <text x="740" y="135" text-anchor="middle">Vizuály</text>
+          <rect class="box-fact" x="395" y="110" width="240" height="40" rx="4"/>
+          <text class="t-head" x="515" y="135" text-anchor="middle">VertiPaq – jen schéma</text>
+          <line class="line" x1="340" y1="130" x2="393" y2="130" marker-end="url(#dg-k02-modes-arr)"/>
+          <line class="line" x1="635" y1="130" x2="688" y2="130" marker-end="url(#dg-k02-modes-arr)"/>
+          <line class="line-dash" x1="10" y1="174" x2="790" y2="174"/>
+          <text class="t-head" x="10" y="221">Direct Lake</text>
+          <rect class="box" x="150" y="196.0" width="190" height="40" rx="4"/>
+          <text x="245" y="221" text-anchor="middle">OneLake – Delta tabulky</text>
+          <rect class="box" x="690" y="196" width="100" height="40" rx="4"/>
+          <text x="740" y="221" text-anchor="middle">Vizuály</text>
+          <rect class="box-dim" x="395" y="196" width="240" height="40" rx="4"/>
+          <text class="t-head" x="515" y="221" text-anchor="middle">VertiPaq – sloupce na vyžádání</text>
+          <line class="line" x1="340" y1="216" x2="393" y2="216" marker-end="url(#dg-k02-modes-arr)"/>
+          <line class="line" x1="635" y1="216" x2="688" y2="216" marker-end="url(#dg-k02-modes-arr)"/>
+          <line class="line-dash" x1="10" y1="260" x2="790" y2="260"/>
+          <text class="t-head" x="10" y="307">Live</text>
+          <rect class="box" x="150" y="278.0" width="190" height="48" rx="4"/>
+          <text x="245" y="298" text-anchor="middle">Analysis Services /</text>
+          <text x="245" y="316" text-anchor="middle">sémantický model</text>
+          <rect class="box" x="690" y="282" width="100" height="40" rx="4"/>
+          <text x="740" y="307" text-anchor="middle">Vizuály</text>
+          <line class="line" x1="340" y1="302" x2="688" y2="302" marker-end="url(#dg-k02-modes-arr)"/>
+          <text class="t-small" x="515" y="292" text-anchor="middle">dotazy na hotový model</text>
+        </svg>
+        <figcaption>U Importu leží ve VertiPaq kopie dat, u DirectQuery jen schéma, Direct Lake načítá sloupce z OneLake na vyžádání a Live se ptá hotového modelu.</figcaption>
+      </figure>
+      <h3>Jak velký může importovaný model být</h3>
+      <p>V Desktopu je limitem paměť počítače. Po publikování do pracovního prostoru s licencí <strong>Pro</strong> smí mít model nejvýš <strong>1 GB</strong> zkomprimovaných dat. Větší modely potřebují Premium Per User nebo kapacitu Fabric.</p>
+
+      <h3>Režimy jde kombinovat: složený model</h3>
+      <p>Režim není vlastnost celého souboru, ale každé tabulky. V jednom modelu tak můžete třeba dimenze importovat a velkou faktovou tabulku nechat v DirectQuery. Nebo k živému připojení na sémantický model přidat vlastní tabulku z Excelu: Desktop pak připojení převede na DirectQuery na sémantický model. Takovému modelu se říká <strong>složený</strong> (<em>composite model</em>) a pro dimenze v něm přibývá režim <strong>Dual</strong>. Jak ho postavit a kde má slabá místa, probírá navazující kurz GOC6441, <a href="goc6441_06_rezimy.html#sec-slozene">téma 6.7</a>.</p>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Režimy podrobně probírá navazující kurz GOC6441, <a href="goc6441_06_rezimy.html">téma 6</a>: omezení a zrychlení DirectQuery, Direct Lake, oprávnění pro Live Connection a limity velikosti modelu podle licence.</div></div>
+    </div>
+
+    <!-- Ověření -->
+    <div class="section" id="sec-overeni" data-toc="Ověřte si">
+      <div class="section-header"><div class="section-num">✔</div><h2>Ověřte si</h2></div>
+
+      <div class="quiz">
+        <div class="quiz-q">1. Do které tabulky patří sloupec „Název kategorie produktu“ a do které „Prodané množství“?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Název kategorie je text, podle kterého se filtruje a seskupuje, takže patří do dimenze (Produkt). Prodané množství je číslo, které se agreguje, takže patří do faktové tabulky (Prodeje).</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">2. Tabulka Geography je napojená na Customer i na Store a obě jsou napojené na Sales. Proč je jedna z relací neaktivní a jak to vyřešit?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Z Geography by do Sales vedly dvě cesty a aktivní smí být jen jedna. Řešením je denormalizace (atributy Geography přesunout do Customer a Store) nebo ponechat neaktivní relaci a zapínat ji v míře přes <code>USERELATIONSHIP</code>.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">3. V příkladu s přímou relací M:N ukazuje vizuál podle <code>Stát (Zákazníci)</code> prodeje 140 a 100, ale celkem 300. Proč?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Relace M:N spojuje jako inner join, takže prodej 60 za Česko, které v Zákaznících není, nemá svůj řádek (ani prázdný). Řádek Celkem je nefiltrovaný a obsahuje všechny prodeje, tedy i těch 60.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">4. V tabulce podle kategorie produktu se objevil řádek s prázdnou kategorií a nenulovými prodeji. Co to o modelu říká?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Chybí referenční integrita: ve faktové tabulce jsou klíče produktů, které v dimenzi Product nejsou. Model pro ně vytvoří prázdný řádek. Doplňte chybějící produkty do dimenze nebo opravte klíče ve zdroji.</div>
+      </div>
+    </div>
+
+    <div class="collapsible">
+      <div class="collapsible-header">Kam dál – doporučené zdroje</div>
+      <div class="collapsible-body">
+        <ul>
+          <li><a href="https://learn.microsoft.com/power-bi/guidance/star-schema" target="_blank" rel="noopener">Význam star schema pro Power BI</a> (Microsoft Learn)</li>
+          <li><a href="https://learn.microsoft.com/power-bi/guidance/relationships-many-to-many" target="_blank" rel="noopener">Pokyny k relacím M:N</a> (Microsoft Learn)</li>
+          <li><a href="https://learn.microsoft.com/power-bi/connect-data/desktop-directquery-about" target="_blank" rel="noopener">DirectQuery v Power BI</a> (Microsoft Learn)</li>
+          <li><a href="https://learn.microsoft.com/power-query/query-folding-basics" target="_blank" rel="noopener">Skládání dotazů v Power Query</a> (Microsoft Learn)</li>
+          <li><a href="https://learn.microsoft.com/power-bi/connect-data/desktop-report-lifecycle-datasets" target="_blank" rel="noopener">Připojení k sémantickým modelům ve službě</a> (Microsoft Learn)</li>
+          <li><a href="https://learn.microsoft.com/fabric/enterprise/powerbi/service-premium-large-models" target="_blank" rel="noopener">Velké sémantické modely</a> (Microsoft Learn)</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout success"><div class="callout-icon">✅</div><div><strong>Procvičte si:</strong> <a href="cviceni_01_model.html">Cvičení 1: Datový model</a> nad databází AdventureWorks DW 2019.</div></div>
+
+    <div class="summary">
+      <h3>Shrnutí</h3>
+      <ul>
+        <li>Pro Power BI stavějte star schema: čísla do faktové tabulky, texty do dimenzí, relace 1:N jednosměrně od dimenzí k faktům.</li>
+        <li>Snowflake a přechodové vztahy mezi dimenzemi odstraňte denormalizací, nejlépe už v Power Query.</li>
+        <li>Nejednoznačný model nikdy nepoužívejte. Oboustranné filtry jen tam, kde jsou opravdu nutné.</li>
+        <li>Dvě faktové tabulky s různou granularitou propojte přes společnou dimenzi místo přímé relace M:N, která je vždy slabá. Vazbu M:N mezi dvěma dimenzemi modelujte propojovací tabulkou s dvojicemi klíčů.</li>
+        <li>Hotový model ověřte: relace 1:N jednosměrně, žádný prázdný řádek dimenze (referenční integrita), filtr z každé dimenze dorazí k faktům, klíče skryté, datumová tabulka označená.</li>
+        <li>Import je preferovaný režim. DirectQuery nechává data ve zdroji, Direct Lake čte z OneLake, Live se připojí k hotovému modelu (potřebuje oprávnění Sestavení). Z SQL Serveru buď vyberte tabulky a pohledy a kroky naklikejte v Power Query (skládání dotazů), nebo načtěte vše jedním dotazem SQL bez dalších kroků. Model v pracovním prostoru Pro smí mít 1 GB. Režimy jde po tabulkách kombinovat ve složeném modelu.</li>
+      </ul>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

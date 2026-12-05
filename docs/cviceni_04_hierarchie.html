@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Hierarchie a pořadí — Cvičení</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu cvičení, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">Cvičení 4 / 7 · ke kapitole 6</div>
+      <h1>Hierarchie a pořadí</h1>
+      <div class="hero-subtitle">Podíl na nadřazené úrovni v geografické hierarchii, organizační struktura zaměstnanců přes funkce PATH a pořadí produktů s RANKX.</div>
+      <div class="hero-meta"><span>⏱ cca 30–45 minut</span><span>🗄️ GOC644_cviceni.pbix z cvičení 3</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>V tomto cvičení</h3>
+      <ul>
+        <li>vytvoříte hierarchii Geografie a napíšete míru, která na každé úrovni počítá podíl na nadřazené úrovni,</li>
+        <li>s pomocí <code>ISINSCOPE</code> poznáte, na které úrovni hierarchie se míra počítá,</li>
+        <li>z tabulky zaměstnanců postavíte rekurzivní hierarchii funkcemi <code>PATH</code>,</li>
+        <li>seřadíte produkty a podkategorie funkcí <code>RANKX</code>.</li>
+      </ul>
+    </div>
+
+    <!-- 1 -->
+    <div class="section" id="sec-geografie" data-toc="Podíl na nadřazené úrovni">
+      <div class="section-header"><div class="section-num">1</div><h2>Podíl na nadřazené úrovni</h2></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Hierarchie Geografie</strong>V tabulce <code>DimGeography</code> vytvořte hierarchii ze sloupců <code>EnglishCountryRegionName</code> › <code>StateProvinceName</code> › <code>City</code> a přejmenujte ji na Geografie.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Matice</strong>Do řádků matice dejte hierarchii Geografie, do hodnot <code>Total Sales</code>. Tlačítkem s dvojitou šipkou rozbalte všechny úrovně.</div></div>
+
+      <div class="task" id="ukol-4-1">
+        <div class="task-title"><span class="task-num">Úkol 4.1</span>Na které úrovni jsem?</div>
+        <p>Napište míru <code>Level</code>, která vrátí text „Město“, „Stát“, „Země“ nebo „Celkem“ podle úrovně hierarchie v daném řádku matice.</p>
+        <button class="hint-toggle" type="button">Zobrazit nápovědu</button>
+        <div class="hint-content"><code>ISINSCOPE</code> vrací TRUE, když se podle sloupce v daném řádku seskupuje. Testujte od nejnižší úrovně: v řádku města se seskupuje i podle státu a země (<a href="kapitola_06_hierarchie.html">kapitola 6</a>).</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míra"><pre>
+Level =
+SWITCH (
+    TRUE (),
+    ISINSCOPE ( DimGeography[City] ), "Město",
+    ISINSCOPE ( DimGeography[StateProvinceName] ), "Stát",
+    ISINSCOPE ( DimGeography[EnglishCountryRegionName] ), "Země",
+    "Celkem"
+)
+</pre></div>
+          <p>Kdybyste použili <code>ISFILTERED</code>, vrátila by míra v řádku Celkem „Země“, jakmile uživatel vybere zemi v průřezu. <code>ISINSCOPE</code> reaguje jen na seskupení ve vizuálu.</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-4-2">
+        <div class="task-title"><span class="task-num">Úkol 4.2</span>Podíl na nadřazené úrovni</div>
+        <p>Napište míru <code>% of Parent</code>: u města podíl na tržbách jeho státu, u státu podíl na zemi a u země podíl na všech tržbách. V řádku Celkem ať je prázdná.</p>
+        <div class="check-value"><strong>Kontrola:</strong> Australia 30,86 % ze všech tržeb, New South Wales 43,42 % z Austrálie, Wollongong 8,61 % z New South Wales</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míra"><pre>
+% of Parent =
+VAR Sales = [Total Sales]
+VAR ParentSales =
+    SWITCH (
+        TRUE (),
+        ISINSCOPE ( DimGeography[City] ),
+            CALCULATE ( [Total Sales], ALL ( DimGeography[City] ) ),
+        ISINSCOPE ( DimGeography[StateProvinceName] ),
+            CALCULATE ( [Total Sales], ALL ( DimGeography[StateProvinceName] ) ),
+        ISINSCOPE ( DimGeography[EnglishCountryRegionName] ),
+            CALCULATE ( [Total Sales], ALL ( DimGeography[EnglishCountryRegionName] ) )
+    )
+RETURN
+    DIVIDE ( Sales, ParentSales )
+</pre></div>
+          <p>Na každé úrovni zrušíme filtr jen na sloupci té úrovně, filtry vyšších úrovní zůstanou. V řádku Celkem žádná podmínka neplatí, <code>ParentSales</code> je prázdné a <code>DIVIDE</code> vrátí prázdnou hodnotu. Pozor na pořadí podmínek: nejnižší úroveň musí být první.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2 -->
+    <div class="section" id="sec-path" data-toc="Organizační struktura: PATH">
+      <div class="section-header"><div class="section-num">2</div><h2>Organizační struktura: PATH <span class="badge-adv">Pokročilé</span></h2></div>
+      <p>Tabulka zaměstnanců má u každého řádku klíč nadřízeného (<code>ParentEmployeeKey</code>). Taková rekurzivní hierarchie (rodič–potomek) se do běžné hierarchie převede funkcemi <code>PATH</code> (<a href="kapitola_06_hierarchie.html">kapitola 6</a>).</p>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Načtěte DimEmployee</strong>Domů › Získat data › Databáze SQL Serveru, stejný server a databáze. V Power Query ponechte sloupce EmployeeKey, ParentEmployeeKey, FirstName, LastName, Title a Status. Tabulku s ostatními nepropojujte, internetové prodeje zaměstnance nemají.</div></div>
+
+      <div class="task" id="ukol-4-3">
+        <div class="task-title"><span class="task-num">Úkol 4.3</span>Cesta a hloubka</div>
+        <p>V <code>DimEmployee</code> vytvořte sloupec <code>Full Name</code>, sloupec <code>Path</code> s cestou od nejvyššího nadřízeného k zaměstnanci a sloupec <code>Level</code> s počtem úrovní v cestě. Kolik úrovní má struktura a kdo je na jejím vrcholu?</p>
+        <div class="check-value"><strong>Kontrola:</strong> 296 řádků, 5 úrovní; na vrcholu je Ken Sánchez (Chief Executive Officer), na 2. úrovni 9 řádků</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="počítané sloupce v DimEmployee"><pre>
+Full Name =
+DimEmployee[FirstName] &amp; " " &amp; DimEmployee[LastName]
+
+Path =
+PATH ( DimEmployee[EmployeeKey], DimEmployee[ParentEmployeeKey] )
+
+Level =
+PATHLENGTH ( DimEmployee[Path] )
+</pre></div>
+          <p>Cesta má tvar <code>112|23|…</code>, kde 112 je klíč generálního ředitele. Na 2. úrovni je 9 řádků, ale jen 7 lidí: David Bradley a Laura Norman jsou v tabulce dvakrát. <code>DimEmployee</code> uchovává historii (pomalu se měnící dimenze) a aktuální řádek poznáte podle sloupce <code>Status</code> = „Current“.</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-4-4">
+        <div class="task-title"><span class="task-num">Úkol 4.4</span>Sloupce úrovní a hierarchie</div>
+        <p>Vytvořte sloupce <code>Level 1</code>, <code>Level 2</code> a <code>Level 3</code> se jménem nadřízeného na dané úrovni cesty a z nich hierarchii Organizace. Pod kterým vedoucím na 2. úrovni je v matici nejvíc řádků?</p>
+        <div class="check-value"><strong>Kontrola:</strong> Peter Krebs (Production Control Manager): 202 řádků, z toho 24 přímých podřízených</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="počítaný sloupec v DimEmployee (Level 2, ostatní obdobně)"><pre>
+Level 2 =
+VAR Key = PATHITEM ( DimEmployee[Path], 2, INTEGER )
+RETURN
+    LOOKUPVALUE (
+        DimEmployee[Full Name],
+        DimEmployee[EmployeeKey], Key
+    )
+</pre></div>
+          <p><code>PATHITEM</code> vrátí klíč na zadané pozici cesty (třetí argument <code>INTEGER</code> ho převede na číslo) a <code>LOOKUPVALUE</code> k němu najde jméno. Zaměstnanec na nižší úrovni nemá vyšší pozice vyplněné. Chcete-li v matici místo prázdných řádků vidět jméno zaměstnance, vraťte místo BLANK jméno z předchozí úrovně. Počet zjistíte maticí s hierarchií Organizace a mírou <code>COUNTROWS ( DimEmployee )</code>. Číslo 202 zahrnuje Petera Krebse i všechny zaměstnance pod ním na nižších úrovních. Prázdný řádek na 2. úrovni je samotný generální ředitel, který žádného nadřízeného nemá.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3 -->
+    <div class="section" id="sec-rankx" data-toc="Pořadí: RANKX">
+      <div class="section-header"><div class="section-num">3</div><h2>Pořadí: RANKX</h2></div>
+
+      <div class="task" id="ukol-4-5">
+        <div class="task-title"><span class="task-num">Úkol 4.5</span>Nejprodávanější produkty</div>
+        <p>Napište míru <code>Product Rank</code> s pořadím produktu (<code>DimProduct[EnglishProductName]</code>) podle tržeb. V řádku Celkem ať je prázdná. Který produkt je první?</p>
+        <div class="check-value"><strong>Kontrola:</strong> 1. Mountain-200 Black, 46 (1 373 469,55), 2. Mountain-200 Black, 42 (1 363 142,09)</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míra"><pre>
+Product Rank =
+IF (
+    ISINSCOPE ( DimProduct[EnglishProductName] ),
+    RANKX (
+        ALL ( DimProduct[EnglishProductName] ),
+        [Total Sales]
+    )
+)
+</pre></div>
+          <p><code>RANKX</code> spočítá míru pro každý název produktu z tabulky v prvním argumentu a určí, kolikátá je hodnota aktuálního řádku. Bez <code>ALL</code> by tabulka obsahovala jen aktuální produkt a pořadí by bylo všude 1. Produkty bez prodeje dostanou stejné poslední pořadí (<a href="kapitola_06_hierarchie.html#sec-ranking">kapitola 6.10</a>).</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-4-6">
+        <div class="task-title"><span class="task-num">Úkol 4.6</span>Pořadí ve výběru</div>
+        <p>Přidejte průřez podle kategorie (<code>DimProduct[Category]</code>) a vyberte Clothing. Proč první oblečení nemá pořadí 1? Upravte míru tak, aby pořadí platilo v rámci výběru v průřezu.</p>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <p><code>ALL ( DimProduct[EnglishProductName] )</code> vrací všechny produkty, takže oblečení soutěží i s koly. Pro pořadí v rámci výběru použijte <code>ALLSELECTED</code>:</p>
+          <div class="code-block" data-title="míra"><pre>
+Product Rank Selected =
+IF (
+    ISINSCOPE ( DimProduct[EnglishProductName] ),
+    RANKX (
+        ALLSELECTED ( DimProduct[EnglishProductName] ),
+        [Total Sales]
+    )
+)
+</pre></div>
+          <p>Pořadí pak v každém výběru začíná od 1. Vizuálu stačí přidat filtr <em>Prvních N</em> nebo filtr na míru ≤ 10 a máte žebříček nejlepší desítky.</p>
+        </div>
+      </div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Uložte soubor</strong>Soubor › Uložit.</div></div>
+    </div>
+
+    <!-- Kontrolní seznam -->
+    <div class="section" id="sec-hotovo" data-toc="Kontrolní seznam">
+      <div class="section-header"><div class="section-num">✔</div><h2>Kontrolní seznam</h2></div>
+      <div class="summary">
+        <h3>Cvičení je hotové, když</h3>
+        <ul>
+          <li>v <code>DimGeography</code> je hierarchie Geografie a míra <code>% of Parent</code> dává na každé úrovni podíl na nadřazené úrovni a v řádku Celkem prázdnou hodnotu,</li>
+          <li>v modelu je tabulka <code>DimEmployee</code> se sloupci <code>Path</code>, <code>Level</code>, <code>Level 1</code> až <code>Level 3</code> a hierarchií Organizace,</li>
+          <li>máte míry <code>Product Rank</code> a <code>Product Rank Selected</code>.</li>
+        </ul>
+      </div>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

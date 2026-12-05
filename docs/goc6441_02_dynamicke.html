@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Dynamické reporty — GOC6441</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu kapitol, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">GOC6441 · Téma 2 / 7</div>
+      <h1>Dynamické reporty</h1>
+      <div class="hero-subtitle">Sestava, ve které si čtenář sám vybere metriku, období nebo dimenzi: dynamické míry, calculation groups, field parameters a řízený časový posun. K tomu zabezpečení objektů (OLS) a vlastní funkce DAX pro opakovaně použitelnou logiku i obrázky SVG.</div>
+      <div class="hero-meta"><span>⏱ cca 90–105 minut</span><span>🔧 Power BI Desktop, Tabular Editor</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>Po této kapitole budete umět</h3>
+      <ul>
+        <li>přečíst výběr uživatele funkcí <code>SELECTEDVALUE</code> a vědět, co nahrazuje,</li>
+        <li>napsat dynamickou míru se <code>SWITCH</code>, která vrací číslo a formát řídí dynamickým formátovacím řetězcem,</li>
+        <li>napsat míru pro dynamický titulek (<code>SELECTEDVALUE</code>, <code>CONCATENATEX</code>, vybrané období) a barvu pro podmíněné formátování,</li>
+        <li>vytvořit calculation group v Power BI Desktopu i v Tabular Editoru a postavit v ní položky Aktuální, PY, YoY a YoY % pro všechny míry,</li>
+        <li>použít field parameters pro přepínání měr a dimenzí ve vizuálu,</li>
+        <li>řídit časový posun výběrem v průřezu přes odpojenou tabulku parametrů,</li>
+        <li>skrýt citlivé tabulky a sloupce pomocí zabezpečení na úrovni objektů (OLS),</li>
+        <li>vrátit z míry textový indikátor nebo obrázek SVG a opakovanou logiku zabalit do vlastní funkce DAX (UDF).</li>
+      </ul>
+    </div>
+
+    <!-- 2.1 -->
+    <div class="section" id="sec-dynamicke-miry" data-toc="Dynamické míry">
+      <div class="section-header"><div class="section-num">2.1</div><h2>Dynamické míry – SELECTEDVALUE, SWITCH a výběr metriky</h2></div>
+      <p class="lead">Dynamická míra umožní uživateli vybrat si z nabídky metrik a dynamicky měnit, která se ve vizuálu zobrazí. Jeden graf tak poslouží pro tržby, YTD i plnění cíle.</p>
+
+
+      <h3 id="sec-selectedvalue">SELECTEDVALUE: co uživatel vybral</h3>
+      <p><code>SELECTEDVALUE</code> vrátí hodnotu sloupce, pokud je v aktuálním kontextu filtru <strong>právě jedna</strong>. Typicky ukáže, co uživatel vybral v průřezu:</p>
+
+      <div class="code-block"><pre>
+Selected Category =
+SELECTEDVALUE (
+    'Product Category'[Category],
+    "Multiple values"
+)
+</pre></div>
+
+      <p>Funkce je jen zjednodušením delšího zápisu, který dělá totéž:</p>
+
+      <div class="code-block"><pre>
+Selected Category =
+IF (
+    HASONEVALUE ( 'Product Category'[Category] ),
+    VALUES ( 'Product Category'[Category] ),
+    "Multiple values"
+)
+</pre></div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Proč může <code>VALUES</code>, které vrací tabulku, stát jako výsledek <code>IF</code>?</div>
+        <div class="collapsible-body">
+          <p><code>VALUES</code> vrací tabulku jedinečných hodnot sloupce. Když tabulka obsahuje pouze <strong>jeden řádek a jeden sloupec</strong>, DAX ji umí převést na skalární hodnotu. Tabulka 1 × 1 se sloupcem Category a hodnotou Bikes se tak chová jako text <code>"Bikes"</code>.</p>
+          <p><code>HASONEVALUE</code> předem ověří, že hodnota je opravdu jedna. Teprve pak se <code>VALUES</code> použije jako výsledek.</p>
+        </div>
+      </div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div><strong>Alternativní výsledek</strong> (druhý argument) se vrátí, když je hodnot víc nebo žádná. Bez něj vrátí SELECTEDVALUE v takovém případě BLANK.</div></div>
+      <p>Na tomto principu stojí všechny dynamické míry v této kapitole: míra přečte výběr z průřezu a podle něj spočítá výsledek.</p>
+
+      <h3>Tabulka Dynamic – výběr metriky v modelu kurzu</h3>
+      <p>V modelu kurzu je tabulka <strong>Dynamic</strong> se dvěma sloupci: <code>ID</code> (číslo) a <code>Metrika</code> (popis). Uživatel si v průřezu vybere metriku a míra vrátí odpovídající hodnotu.</p>
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th class="n">ID</th><th>Metrika</th></tr></thead>
+        <tbody>
+          <tr><td class="n">1</td><td>Internet</td></tr>
+          <tr><td class="n">2</td><td>Reseller</td></tr>
+          <tr><td class="n">3</td><td>Internet YTD</td></tr>
+          <tr><td class="n">4</td><td>Reseller YTD</td></tr>
+          <tr><td class="n">5</td><td>% Plnění TGT</td></tr>
+        </tbody>
+      </table></div>
+      <p class="table-caption">Tabulka Dynamic (statická data zadaná přes Zadat data).</p>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Tabulka pro výběr metriky je <strong>odpojená</strong>: nemá s modelem žádnou relaci. Nic nefiltruje, jen nese výběr uživatele, který si míra přečte.</div></div>
+
+      <h3>Varianta 1: staré řešení – vnořené IF a FORMAT</h3>
+      <p>Původní implementace je záměrně ošklivá a ukazuje problém s duplicitním kódem:</p>
+      <div class="code-block bad" data-title="# Dynamicka 1 (duplicitní kód)"><pre>
+-- Podmínka pro formát se opakuje dvakrát!
+# Dynamicka 1 =
+IF ( LEN (
+    IF (
+        MIN ( 'Dynamic'[ID] ) = 5,
+        FORMAT ( SWITCH ( MIN ( 'Dynamic'[ID] ), 1, [# Internet], 2, [# Reseller], 3, [# Internet YTD], 4, [# Reseller YTD], 5, [% TGT] ), "0.0%" ),
+        FORMAT ( SWITCH ( MIN ( 'Dynamic'[ID] ), 1, [# Internet], 2, [# Reseller], 3, [# Internet YTD], 4, [# Reseller YTD], 5, [% TGT] ), "$#,##0" )
+    ) ) = 0, BLANK (),
+    -- ... celý výraz se opakuje ještě jednou ...
+)
+</pre></div>
+
+      <h3>Varianta 2: refaktorovaná s VAR</h3>
+      <p>Proměnné odstraní duplicitu, výraz <code>SWITCH</code> se vypočítá jednou:</p>
+      <div class="code-block" data-title="# Dynamicka 2 (refaktoring přes VAR)"><pre>
+# Dynamicka 2 =
+VAR _sm = MIN ( 'Dynamic'[ID] )
+VAR _sw =
+    SWITCH (
+        _sm,
+        1, [# Internet],
+        2, [# Reseller],
+        3, [# Internet YTD],
+        4, [# Reseller YTD],
+        5, [% TGT]
+    )
+VAR _swf =
+    IF ( _sm = 5, FORMAT ( _sw, "0.0%" ), FORMAT ( _sw, "$#,##0" ) )
+VAR _rslt =
+    IF ( LEN ( _swf ) = 0, BLANK (), _swf )
+RETURN
+    _rslt
+</pre></div>
+
+      <h3>Varianta 3: moderní – SWITCH a dynamický formátovací řetězec</h3>
+      <p>Nejčistší přístup: míra vrací číslo a formát se řídí dynamicky, mimo samotný výpočet.</p>
+      <div class="code-block good" data-title="# Dynamicka 3 (doporučená varianta)"><pre>
+-- Míra vrací číslo, žádný FORMAT uvnitř
+# Dynamicka 3 =
+SWITCH (
+    MIN ( 'Dynamic'[ID] ),
+    1, [# Internet],
+    2, [# Reseller],
+    3, [# Internet YTD],
+    4, [# Reseller YTD],
+    5, [% TGT]
+)
+</pre></div>
+      <p>Formát nastavíte v Desktopu: vyberte míru, v <em>Nástrojích měr</em> přepněte <em>Formát</em> na <strong>Dynamický</strong> a do řádku vzorců napište výraz, který vrací formátovací řetězec. V TMDL i v Tabular Editoru je to vlastnost <code>formatStringDefinition</code>.</p>
+      <div class="code-block" data-title="dynamický formátovací řetězec míry # Dynamicka 3"><pre>
+IF ( MIN ( 'Dynamic'[ID] ) = 5, "0.0%", "$#,##0" )
+</pre></div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div><strong>Proč varianta 3?</strong> Vrací skutečné číslo, ne text, takže ji vizuál umí agregovat, řadit a podmíněně formátovat. Varianty 1 a 2 vracejí text: nelze je použít jako hodnotu v grafu, datový pruh ani minigraf a čísla se řadí abecedně.</div></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div><code>MIN ( 'Dynamic'[ID] )</code> vrátí při výběru více metrik tu s nejnižším ID. Pokud chcete při vícenásobném výběru (nebo bez výběru) jasné chování, použijte <code>SELECTEDVALUE ( 'Dynamic'[ID], 1 )</code>: vrátí vybrané ID, jinak výchozí hodnotu 1. V průřezu můžete také zapnout jednoduchý výběr.</div></div>
+    </div>
+
+    <!-- 2.2 -->
+    <div class="section" id="sec-titulky" data-toc="Dynamické titulky a barvy">
+      <div class="section-header"><div class="section-num">2.2</div><h2>Dynamické titulky a barvy z míry</h2></div>
+      <p>Míra nemusí vracet jen číslo do hodnot vizuálu. Když vrací <strong>text</strong>, může řídit titulek vizuálu, popisek karty nebo barvu buňky. Ve formátování vizuálu klikněte u vlastnosti (například <em>Obecné › Název › Text</em> nebo <em>Barvy buněk</em>) na tlačítko <strong>fx</strong> a jako zdroj zvolte <em>Hodnota pole</em> s vaší mírou.</p>
+
+      <h3>Co je vybráno: SELECTEDVALUE s náhradním textem</h3>
+      <p>Titulek reaguje na výběr v průřezu barev. Když je vybraná právě jedna barva, ukáže ji i s tržbami, jinak obecný text:</p>
+      <div class="code-block" data-title="míra pro titulek"><pre>
+Color Title =
+VAR SelectedColor = SELECTEDVALUE ( 'Product'[Color] )
+RETURN
+    IF (
+        ISBLANK ( SelectedColor ),
+        "Tržby všech barev",
+        "Tržby barvy " &amp; SelectedColor &amp; ": " &amp; FORMAT ( [Total Sales], "#,0" )
+    )
+</pre></div>
+
+      <h3>Více vybraných hodnot: CONCATENATEX</h3>
+      <p><code>SELECTEDVALUE</code> umí jen jednu hodnotu. Seznam všech vybraných zemí spojí <code>CONCATENATEX</code>: projde tabulku, pro každý řádek spočítá výraz a výsledky spojí oddělovačem. Aby titulek nebyl nekonečný, při nevybrané zemi nebo velkém výběru ukáže jen souhrn:</p>
+      <div class="code-block" data-title="míra pro titulek"><pre>
+Countries Title =
+VAR Countries = VALUES ( Geography[Country] )
+VAR CountryCount = COUNTROWS ( Countries )
+RETURN
+    SWITCH (
+        TRUE (),
+        NOT ISFILTERED ( Geography[Country] ), "Všechny země",
+        CountryCount &gt; 3, CountryCount &amp; " vybraných zemí",
+        "Země: " &amp; CONCATENATEX ( Countries, Geography[Country], ", ", Geography[Country], ASC )
+    )
+</pre></div>
+      <p>Čtvrtý a pátý argument <code>CONCATENATEX</code> určují pořadí: bez nich by se země spojily v náhodném pořadí.</p>
+
+      <h3>Vybrané období</h3>
+      <div class="code-block" data-title="míra pro titulek"><pre>
+Period Title =
+VAR FirstDate = CALCULATE ( MIN ( 'Date'[Date] ), Sales )
+VAR LastDate = CALCULATE ( MAX ( 'Date'[Date] ), Sales )
+RETURN
+    "Období: " &amp; FORMAT ( FirstDate, "d. m. yyyy" ) &amp; " – " &amp; FORMAT ( LastDate, "d. m. yyyy" )
+</pre></div>
+      <p>Samotné <code>MIN ( 'Date'[Date] )</code> by bez filtru na datum vrátilo první den kalendáře, třeba 1. 1. 2005. Tabulka <code>Sales</code> jako filtr v <code>CALCULATE</code> se expanduje o kalendář a nechá jen data, ve kterých se prodávalo (expandovaná tabulka, viz GOC644, <a href="kapitola_05_calculate.html#sec-expandovana">kapitola 5.16</a>). <code>FORMAT</code> používá jazyk modelu. Jiný jazyk zadáte třetím argumentem, například <code>FORMAT ( FirstDate, "d. mmmm yyyy", "cs-CZ" )</code>.</p>
+
+      <h3>Lokalita podle úrovně hierarchie</h3>
+      <p>Pro mapu nebo matici s hierarchií země › stát › město: titulek ukáže nejnižší úroveň, na které je vybraná právě jedna hodnota.</p>
+      <div class="code-block" data-title="míra pro titulek"><pre>
+Location Title =
+SWITCH (
+    TRUE (),
+    HASONEVALUE ( Geography[City] ), "Město: " &amp; VALUES ( Geography[City] ),
+    HASONEVALUE ( Geography[State] ), "Stát: " &amp; VALUES ( Geography[State] ),
+    HASONEVALUE ( Geography[Country] ), "Země: " &amp; VALUES ( Geography[Country] ),
+    "Všechny lokality"
+)
+</pre></div>
+      <p>Podmínky jdou od nejnižší úrovně: vybrané město má zároveň jediný stát i jedinou zemi, a kdyby byla země první, město by se nikdy neukázalo.</p>
+
+      <h3>Barva z míry: podmíněné formátování</h3>
+      <p>Míra pro barvu vrací kód barvy jako text (<code>"#00973B"</code>) nebo název barvy (<code>"Green"</code>). V matici kategorií obarví marži zeleně, když je kategorie nad průměrem firmy, jinak červeně:</p>
+      <div class="code-block" data-title="míra pro podmíněné formátování"><pre>
+Margin Color =
+VAR CategoryMargin = [Margin %]
+VAR CompanyMargin = CALCULATE ( [Margin %], ALL ( 'Product Category' ) )
+RETURN
+    IF ( CategoryMargin &gt;= CompanyMargin, "#00973B", "#E80042" )
+</pre></div>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Vyberte vizuál a hodnotu</strong>Formát vizuálu › Prvky buňky › vyberte řadu <em>Margin %</em> a zapněte <em>Barva pozadí</em> nebo <em>Barva písma</em>.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>fx › Hodnota pole</strong>Jako styl formátu zvolte <em>Hodnota pole</em> a vyberte míru <code>Margin Color</code>.</div></div>
+      <p>Stejně funguje jednoduchá hranice: <code>IF ( [Quantity] &lt; 1000, "#E80042", "#00973B" )</code>. Výhodou proti pravidlům nastaveným v dialogu je, že logika barvy je v modelu a dá se použít ve více vizuálech.</p>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><code>FORMAT</code> vrací <strong>text</strong>. Hodí se do titulků a popisků, ne do hodnot vizuálu: textovou míru nejde sčítat, řadit podle velikosti ani použít v grafu. Formát čísla v hodnotách řiďte dynamickým formátovacím řetězcem (<a href="#sec-dynamicke-miry">2.1, varianta 3</a>).</div></div>
+    </div>
+
+    <!-- 2.3 -->
+    <div class="section" id="sec-calc-groups" data-toc="Calculation groups">
+      <div class="section-header"><div class="section-num">2.3</div><h2>Calculation groups</h2></div>
+      <p>Calculation group (skupina výpočtů) aplikuje stejnou transformaci (YTD, loňský rok, meziroční změnu …) na libovolnou míru, aniž byste museli měnit samotné míry. Výpočty, které se nad různými mírami opakují, seskupí do <strong>položek</strong> (<em>calculation items</em>). Ubude tak redundantních měr.</p>
+
+      <h3>Co je calculation group</h3>
+      <ul>
+        <li>Speciální tabulka v modelu s jediným sloupcem, jehož hodnoty jsou názvy položek.</li>
+        <li>Každá položka je výraz DAX, tedy transformace míry (YTD, PY, YoY % …).</li>
+        <li>Položka se uplatní na míru ve vizuálu ve chvíli, kdy je ve filtru vybraná, tedy když sloupec calculation group leží v řádcích či sloupcích vizuálu, v průřezu nebo ve filtru.</li>
+        <li>Místo 3 × 3 měr napíšete jen tři výrazy:</li>
+      </ul>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Míra</th><th>YTD</th><th>MTD</th><th>YoY %</th></tr></thead>
+        <tbody>
+          <tr><td>Quantity</td><td>✓</td><td>✓</td><td>✓</td></tr>
+          <tr><td>Sales</td><td>✓</td><td>✓</td><td>✓</td></tr>
+          <tr><td>Costs</td><td>✓</td><td>✓</td><td>✓</td></tr>
+        </tbody>
+      </table></div>
+      <p class="table-caption">3 míry × 3 položky = 9 výpočtů, ale napsat stačí jen 3 výrazy.</p>
+
+      <p>Položka neodkazuje na konkrétní míru, ale na funkci <code>SELECTEDMEASURE</code>, která zastupuje míru právě použitou ve vizuálu:</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Bez calculation group</button>
+          <button class="tab-btn" type="button">Položka calculation group</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+TOTALYTD ( [Quantity], 'Date'[Date] )
+</pre></div>
+          <p>Takovou míru byste museli napsat zvlášť pro Quantity, Sales i Costs a totéž pro MTD a YoY %.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block" data-title="položka YTD"><pre>
+TOTALYTD ( SELECTEDMEASURE (), 'Date'[Date] )
+</pre></div>
+          <p>Jedna položka YTD funguje pro libovolnou míru, kterou dáte do vizuálu.</p>
+        </div>
+      </div>
+
+      <p>Typické využití je Time Intelligence: YTD, MTD, YoY a SPLY pro libovolnou míru (časové funkce viz GOC644, <a href="kapitola_07_cas.html">kapitola 7</a>). Úplný příklad najdete v <a href="#sec-cg-cas">2.4</a>.</p>
+
+      <h3>Calculation groups v Power BI Desktop</h3>
+      <p>Na tvorbu calculation groups už není potřeba Tabular Editor. Postup v Desktopu:</p>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Zobrazení modelu → Calculation group</strong>Případně ji zapíšete v zobrazení TMDL. V panelu Data (záložka Model) se objeví ve složce Calculation groups.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>První položka vznikne automaticky</strong>Obsahuje <code>SELECTEDMEASURE ()</code>, tedy míru beze změny. Přejmenujte ji a přidejte další (tlačítko <em>New calculation item</em>), v panelu Vlastnosti určíte jejich pořadí.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Formát pro každou položku</strong>Každá položka může mít dynamický formátovací řetězec, například <code>"#,##0%"</code> pro YoY %, zatímco YTD si ponechá formát původní míry.</div></div>
+
+      <figure class="figure">
+        <img src="img/s051.png" alt="Power BI Desktop: panel Vlastnosti s pořadím položek YTD, MTD a YoY %, panel Data se složkou Calculation groups a nastavení dynamického formátovacího řetězce pro položku YoY %" loading="lazy" width="975" height="544">
+        <figcaption>Vlevo pořadí položek a tlačítko New calculation item, uprostřed calculation group v panelu Data, vpravo dynamický formát „#,##0%“ pro YoY %.</figcaption>
+      </figure>
+
+      <h3>Calculation groups v Tabular Editoru</h3>
+      <p>Tabular Editor (spustíte ho z pásu <em>Externí nástroje</em>, sám se připojí k otevřenému modelu) nabízí totéž a hodí se hlavně pro hromadné úpravy:</p>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Vytvořte calculation group</strong>V panelu modelu klikněte pravým tlačítkem na složku <em>Tables</em> a zvolte <em>Create › Calculation Group</em>. Přejmenujte tabulku i její sloupec (výchozí <em>Name</em>).</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Přidejte položky</strong>Pravým tlačítkem na calculation group › <em>Create › Calculation Item</em>, například Aktuální, PY, YoY, YoY %. Výraz položky píšete do editoru výrazů, formát do vlastnosti <em>Format String Expression</em>.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Uložte změny do modelu</strong>Uložením (Ctrl+S) se změny zapíšou do modelu otevřeného v Desktopu. Pak v Desktopu model obnovte (<em>Aktualizovat</em>), aby se calculation group spočítala.</div></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Vytvořením calculation group se v modelu vypnou implicitní míry: sloupce už nepůjde přetahovat do vizuálů jako hodnoty. Implicitní míry, které ve vizuálech už jsou, fungují dál.</div></div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Více calculation groups a precedence</div>
+        <div class="collapsible-body">
+          <p>Model může mít víc calculation groups, například jednu pro časové výpočty a druhou pro přepočet měny. Když jsou ve vizuálu vybrané položky z obou, uplatní se obě a záleží na pořadí. To určuje vlastnost <strong>Precedence</strong> (číslo) každé calculation group: skupina s vyšší precedencí se aplikuje jako první. Precedence tedy neurčuje, na které míry se položky aplikují, jen pořadí při souběhu více skupin.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2.4 -->
+    <div class="section" id="sec-cg-cas" data-toc="Calculation group pro čas">
+      <div class="section-header"><div class="section-num">2.4</div><h2>Calculation group pro časové výpočty</h2></div>
+      <p>Potřebujete-li PY a YoY pro <em>všechny</em> míry najednou, nepište je ke každé míře zvlášť. Vytvořte calculation group, třeba <code>Time Calculation</code> se sloupcem <code>Calculation</code> a čtyřmi položkami. Místo konkrétní míry v nich stojí <code>SELECTEDMEASURE ( )</code>:</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Aktuální</button>
+          <button class="tab-btn" type="button">PY</button>
+          <button class="tab-btn" type="button">YoY</button>
+          <button class="tab-btn" type="button">YoY %</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block" data-title="položka Aktuální"><pre>
+SELECTEDMEASURE ( )
+</pre></div>
+          <p>Míra beze změny. Bez této položky by po výběru PY v průřezu nešlo zobrazit vedle sebe letošní a loňská čísla.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block" data-title="položka PY"><pre>
+CALCULATE (
+    SELECTEDMEASURE ( ),
+    SAMEPERIODLASTYEAR ( 'Date'[Date] )
+)
+</pre></div>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block" data-title="položka YoY"><pre>
+VAR CurrentValue = SELECTEDMEASURE ( )
+VAR PreviousValue =
+    CALCULATE ( SELECTEDMEASURE ( ), SAMEPERIODLASTYEAR ( 'Date'[Date] ) )
+RETURN
+    IF (
+        NOT ISBLANK ( CurrentValue )
+            &amp;&amp; NOT ISBLANK ( PreviousValue ),
+        CurrentValue - PreviousValue
+    )
+</pre></div>
+          <div class="code-block" data-title="dynamický formátovací řetězec položky YoY"><pre>
+SELECTEDMEASUREFORMATSTRING ( )
+</pre></div>
+          <p>Rozdíl má stejné jednotky jako míra (Kč, kusy …), proto převezme její formát. <code>SELECTEDMEASUREFORMATSTRING</code> vrací formátovací řetězec míry ve vizuálu. Položka bez vlastního formátovacího řetězce se chová stejně.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block" data-title="položka YoY %"><pre>
+VAR CurrentValue = SELECTEDMEASURE ( )
+VAR PreviousValue =
+    CALCULATE ( SELECTEDMEASURE ( ), SAMEPERIODLASTYEAR ( 'Date'[Date] ) )
+RETURN
+    IF (
+        NOT ISBLANK ( CurrentValue )
+            &amp;&amp; NOT ISBLANK ( PreviousValue ),
+        DIVIDE ( CurrentValue - PreviousValue, PreviousValue )
+    )
+</pre></div>
+          <div class="code-block" data-title="dynamický formátovací řetězec položky YoY %"><pre>
+"0.0 %"
+</pre></div>
+          <p>Procenta potřebují vlastní formát bez ohledu na to, jestli je míra v Kč, nebo v kusech. Desetinný oddělovač se zobrazí podle národního prostředí.</p>
+        </div>
+      </div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Ošetření prázdných hodnot</strong>Bez <code>NOT ISBLANK</code> by měsíce bez letošních dat ukázaly −100 % a záporný rozdíl ve výši celého loňska: prázdná letošní hodnota se počítá jako 0 (viz GOC644, <a href="kapitola_07_cas.html#sec-sply">kapitola 7.9</a>).</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Použití</strong>Sloupec <code>'Time Calculation'[Calculation]</code> dejte do sloupců matice a do hodnot libovolné míry: <code>[Sales Amount]</code>, <code>[Quantity]</code>, <code>[Margin]</code>. Každá dostane všechny čtyři výpočty, míry samotné se nemění.</div></div>
+
+      <h3>Stejná skupina v modelu kurzu</h3>
+      <p>V modelu kurzu se calculation group jmenuje <strong>Time Calculations</strong> a má tytéž čtyři položky pod anglickými názvy. Datumová tabulka je tam <code>'DimDate'</code>, takže v položkách stojí <code>SAMEPERIODLASTYEAR ( 'DimDate'[Date] )</code>.</p>
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Položka výše</th><th>Model kurzu</th><th>Význam</th><th>Formát</th></tr></thead>
+        <tbody>
+          <tr><td>Aktuální</td><td>Actual</td><td>míra beze změny</td><td>formát míry</td></tr>
+          <tr><td>PY</td><td>LY</td><td>loňský rok (Last Year)</td><td>formát míry</td></tr>
+          <tr><td>YoY</td><td>VLY</td><td>rozdíl proti loňsku (Variance vs Last Year)</td><td>formát míry</td></tr>
+          <tr><td>YoY %</td><td>VLY%</td><td>rozdíl proti loňsku v procentech</td><td><code>"0.0%"</code></td></tr>
+        </tbody>
+      </table></div>
+      <p>Díky tomu <code># Internet</code> ukazuje ve VLY dolary, ale ve VLY% automaticky procenta.</p>
+    </div>
+
+    <!-- 2.5 -->
+    <div class="section" id="sec-field-parameters" data-toc="Field parameters">
+      <div class="section-header"><div class="section-num">2.5</div><h2>Field parameters – přepínání měr a dimenzí</h2></div>
+      <p>Field parameters (parametry polí, v Power BI od roku 2022) jsou uživatelsky přívětivější alternativou k dynamickým mírám. Nabídku pro výběr vytvoří průvodce, bez psaní <code>SWITCH</code>. Na rozdíl od dynamické míry umějí přepínat i <strong>sloupce</strong>, tedy dimenze na ose grafu nebo v řádcích tabulky.</p>
+
+      <h3>Vytvoření v Power BI Desktop</h3>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Modelování › Nový parametr › Pole</strong>Pojmenujte parametr, například <em>Výběr metriky</em>.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Přidejte pole, mezi kterými se má přepínat</strong>Například <code>[Total Sales]</code>, <code>[Total Profit]</code>, <code>[Average Sale]</code>. Pořadí změníte přetažením, poklepáním přejmenujete zobrazovaný název. Míry a sloupce lze v jednom parametru i kombinovat.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Power BI vytvoří počítanou tabulku</strong>Každé pole v ní má řádek se zobrazovaným názvem, odkazem na pole (<code>NAMEOF</code>) a pořadím. Volitelně rovnou přidá na stránku průřez.</div></div>
+
+      <div class="code-block" data-title="vygenerovaná tabulka parametru (automaticky)"><pre>
+Výběr metriky = {
+    ( "Total Sales", NAMEOF ( '_Measures'[Total Sales] ), 0 ),
+    ( "Total Profit", NAMEOF ( '_Measures'[Total Profit] ), 1 ),
+    ( "Average Sale", NAMEOF ( '_Measures'[Average Sale] ), 2 )
+}
+</pre></div>
+      <p>Novou položku přidáte přímo v tomto výrazu: další řádek se zobrazovaným názvem, <code>NAMEOF</code> a pořadovým číslem. Víc než tři sloupce na řádek nedefinujte, není to podporované.</p>
+
+      <h3>Použití ve vizuálu</h3>
+      <ul>
+        <li><strong>Parametr s mírami</strong> dejte do hodnot vizuálu a jeho sloupec do průřezu. Uživatel vybere metriku a vizuál ji zobrazí. Vybere-li víc měr, zobrazí se vedle sebe.</li>
+        <li><strong>Parametr se sloupci</strong> dejte na osu nebo do řádků. Uživatel tak přepíná mezi regionem, zemí a podkategorií.</li>
+        <li>V průřezu se zobrazují názvy polí. U parametru se sloupci můžete přes pravé tlačítko zvolit <em>Zobrazit hodnoty vybraného pole</em>.</li>
+      </ul>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div><strong>Field parameters, nebo dynamická míra?</strong> Field parameters jsou jednodušší (přepínač vznikne automaticky), vizuál přebírá formát i název vybrané míry a umějí přepínat dimenze. Dynamická míra dává víc kontroly nad kódem: vlastní logiku, výchozí hodnotu nebo kombinaci s dalšími podmínkami. Field parameters volte pro rychlé řešení, dynamickou míru pro složitější logiku.</div></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Do parametru nejdou dát implicitní míry (sloupec agregovaný ve vizuálu), potřebujete explicitní míru. Parametr také nejde použít jako propojené pole stránky s podrobnostmi (drill-through) nebo popisu. Uživatel nemůže vybrat „žádné pole“: prázdný výběr znamená všechna pole.</div></div>
+    </div>
+
+    <!-- 2.6 -->
+    <div class="section" id="sec-posun" data-toc="Řízený časový posun">
+      <div class="section-header"><div class="section-num">2.6</div><h2>Dynamické časové výpočty s řízeným posunem</h2></div>
+      <p>Uživatelé často potřebují srovnávat různá období: minulý měsíc, minulé čtvrtletí, loňský rok. Místo tří měr stačí jedna, která si interval přečte z odpojené tabulky parametrů.</p>
+
+      <h3>Volba intervalu přes SWITCH</h3>
+      <p>Třetí argument <code>DATEADD</code> musí být klíčové slovo (<code>DAY</code>, <code>MONTH</code>, <code>QUARTER</code>, <code>YEAR</code>), nelze ho předat jako textovou proměnnou. Pro přepínání typu intervalu proto použijte <code>SWITCH</code>:</p>
+      <div class="code-block" data-title="odpojená tabulka Interval"><pre>
+Interval =
+DATATABLE (
+    "IntervalType", STRING,
+    { { "MONTH" }, { "QUARTER" }, { "YEAR" } }
+)
+</pre></div>
+      <div class="code-block" data-title="míra"><pre>
+Sales Previous Period =
+VAR SelectedInterval =
+    SELECTEDVALUE ( Interval[IntervalType], "MONTH" )
+RETURN
+    SWITCH (
+        SelectedInterval,
+        "MONTH",   CALCULATE ( [Total Sales], DATEADD ( DimDate[Date], -1, MONTH ) ),
+        "QUARTER", CALCULATE ( [Total Sales], DATEADD ( DimDate[Date], -1, QUARTER ) ),
+        "YEAR",    CALCULATE ( [Total Sales], DATEADD ( DimDate[Date], -1, YEAR ) )
+    )
+</pre></div>
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><code>DATEADD ( DimDate[Date], -1, PeriodType )</code>, kde <code>PeriodType = "MONTH"</code>, je <strong>neplatná syntaxe</strong>: DAX textovou proměnnou jako interval nevyhodnotí a vrátí chybu. Třetí argument musí být vždy konstanta <code>DAY</code>, <code>MONTH</code>, <code>QUARTER</code> nebo <code>YEAR</code>.</div></div>
+
+      <h3>Počet intervalů z tabulky parametrů</h3>
+      <p>Druhý argument <code>DATEADD</code>, tedy počet intervalů, naopak může být libovolný výraz, i proměnná. Pro posun o zvolený počet dní stačí tabulka s posunem:</p>
+      <div class="code-block" data-title="odpojená tabulka PeriodParameters"><pre>
+PeriodParameters =
+DATATABLE (
+    "PeriodName", STRING,
+    "DaysOffset", INTEGER,
+    {
+        { "Beze změny", 0 },
+        { "O den zpět", -1 },
+        { "O týden zpět", -7 },
+        { "O 30 dní zpět", -30 }
+    }
+)
+</pre></div>
+      <div class="code-block" data-title="míra"><pre>
+Sales Shifted =
+VAR SelectedOffset =
+    SELECTEDVALUE ( PeriodParameters[DaysOffset], 0 )
+RETURN
+    CALCULATE (
+        [Total Sales],
+        DATEADD ( DimDate[Date], SelectedOffset, DAY )
+    )
+</pre></div>
+      <p>Posun se počítá od <strong>aktuálního výběru</strong>, ne od dnešního data: je-li ve vizuálu vybraný březen a v průřezu „O týden zpět“, míra sečte dny 22. 2. až 24. 3. Průřez nad sloupcem <code>PeriodName</code> seřaďte podle <code>DaysOffset</code>.</p>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Číselnou tabulku parametrů nemusíte psát ručně. <em>Modelování › Nový parametr › Číselný rozsah</em> vytvoří tabulku přes <code>GENERATESERIES</code> (např. od −12 do 0 s krokem 1), míru se <code>SELECTEDVALUE</code> a průřez s posuvníkem. Míru pak použijete jako počet intervalů, třeba <code>DATEADD ( DimDate[Date], [Posun Hodnota], MONTH )</code>.</div></div>
+    </div>
+
+    <!-- 2.7 -->
+    <div class="section" id="sec-ols" data-toc="OLS – zabezpečení objektů">
+      <div class="section-header"><div class="section-num">2.7</div><h2>Zabezpečení na úrovni objektů (OLS)</h2></div>
+      <p class="lead">Zabezpečení na úrovni řádků (RLS) filtruje řádky. Zabezpečení na úrovni objektů (<em>Object Level Security</em>, OLS) skrývá před vybranými uživateli <strong>celé tabulky nebo sloupce</strong>, a to včetně jejich názvů.</p>
+
+      <p>Zabezpečení dat v modelu má tři úrovně (viz GOC644, <a href="kapitola_09_zabezpeceni.html#sec-urovne">kapitola 9.1</a>):</p>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Přístup k modelu</strong>V Power BI ho určují role v pracovním prostoru a sdílení, v Analysis Services role na serveru. Kdo přístup nemá, neuvidí nic.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>RLS: zabezpečení řádků</strong>Role má na tabulce filtr napsaný v DAX, který se šíří relacemi.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>OLS: zabezpečení objektů</strong>Pro uživatele role se skrytá tabulka nebo sloupec chovají, jako by v modelu vůbec nebyly.</div></div>
+
+      <h3>RLS vs. OLS</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Vlastnost</th><th>RLS</th><th>OLS</th></tr></thead>
+        <tbody>
+          <tr><td>Co omezuje</td><td>řádky tabulky</td><td>celé sloupce a tabulky (data i metadata)</td></tr>
+          <tr><td>Případ užití</td><td>prodejce vidí jen své tržby</td><td>HR vidí mzdy, Provoz ne</td></tr>
+          <tr><td>Kde se nastavuje</td><td>Desktop, Modelování › Spravovat role</td><td>zobrazení TMDL v Desktopu nebo Tabular Editor</td></tr>
+          <tr><td>Komu platí</td><td colspan="2">jen roli Prohlížející v pracovním prostoru; Správce, Člen a Přispěvatel vidí vše</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>RLS filtruje řádky, ne sloupce.</strong> Citlivý sloupec (například mzdu) RLS neschová, jen omezí řádky, ve kterých se objeví. Celé citlivé sloupce a tabulky skryjte přes OLS.</div></div>
+
+      <h3>Příklad: skrytí mezd</h3>
+      <ul>
+        <li><strong>Role HR</strong> má přístup ke sloupci <code>Employee[Salary]</code>.</li>
+        <li><strong>Role Provoz</strong> přístup ke sloupci <code>Employee[Salary]</code> nemá.</li>
+        <li>Tabulka <code>Employee</code> zůstává pro obě role viditelná, roli Provoz chybí jen sloupec <code>Salary</code>.</li>
+      </ul>
+
+      <h3>Jak OLS nastavit</h3>
+      <p>OLS je, stejně jako RLS, součástí rolí v modelu. Každá tabulka či sloupec má pro roli oprávnění <strong>None</strong> (skryto) nebo <strong>Read</strong> (viditelné).</p>
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Zobrazení TMDL</button>
+          <button class="tab-btn" type="button">Tabular Editor</button>
+        </div>
+        <div class="tab-panel">
+          <p>V Desktopu otevřete zobrazení TMDL, na nové kartě napište skript a klikněte na <em>Použít</em>. Externí nástroj není potřeba.</p>
+          <div class="code-block" data-lang="TMDL" data-title="skrytí sloupce Salary pro roli Provoz"><pre>
+createOrReplace
+
+    role Provoz
+        modelPermission: read
+
+        tablePermission Employee
+            columnPermission Salary
+                metadataPermission: none
+</pre></div>
+          <div class="code-block" data-lang="TMDL" data-title="skrytí celé tabulky"><pre>
+createOrReplace
+
+    role Provoz
+        modelPermission: read
+
+        tablePermission Salaries
+            metadataPermission: none
+</pre></div>
+        </div>
+        <div class="tab-panel">
+          <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Vytvořte role v Desktopu</strong>Modelování › Spravovat role. Roli stačí vytvořit, filtr DAX mít nemusí.</div></div>
+          <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Otevřete Tabular Editor</strong>Z pásu Externí nástroje. Připojí se k otevřenému modelu a role najdete ve složce <em>Roles</em>.</div></div>
+          <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Nastavte oprávnění</strong>Pro celou tabulku: u role rozbalte <em>Table Permissions</em> a tabulce nastavte <em>None</em>. Pro sloupec: vyberte sloupec a ve vlastnosti <em>Object Level Security</em> nastavte roli <em>None</em>.</div></div>
+          <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Uložte změny</strong>Ctrl+S zapíše role do modelu v Desktopu.</div></div>
+        </div>
+      </div>
+      <p>Pak model publikujte a ve službě u sémantického modelu v části <em>Zabezpečení</em> přiřaďte do rolí uživatele nebo skupiny, stejně jako u RLS (viz GOC644, <a href="kapitola_09_zabezpeceni.html#sec-testovani">kapitola 9.5</a>). Výsledek ověříte přes <em>Zobrazit jako</em> v Desktopu nebo <em>Testovat jako roli</em> ve službě.</p>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Role <strong>definujete v modelu</strong> (v Power BI Desktopu). Uživatele do nich <strong>přiřazujete až ve službě</strong> Power BI, případně na serveru Analysis Services.</div></div>
+
+      <h3>Co uživatel uvidí a omezení</h3>
+      <ul>
+        <li>Vizuál, který skrytý sloupec používá, zobrazí stejnou chybu jako u smazaného pole: sloupec nelze najít.</li>
+        <li><strong>Míry, které na skrytý objekt odkazují, se skryjí také.</strong> Míra <code>[Průměrná mzda]</code> nad <code>Employee[Salary]</code> tedy roli Provoz nefunguje. Strukturu modelu proto plánujte předem: co má role Provoz vidět, nesmí stát na skrytém sloupci.</li>
+        <li>Tabulku nelze skrýt, pokud by přerušila řetěz relací (A → B → C: tabulku B skrýt nejde). Sloupec, přes který vede relace, skrýt jde, pokud jeho tabulka skrytá není.</li>
+        <li>RLS a OLS nelze kombinovat z <strong>různých</strong> rolí. Uživatel, který je v jedné roli s RLS a v jiné s OLS, dostane při dotazu chybu. Pokud potřebuje obojí, dejte filtr i oprávnění do jedné role.</li>
+        <li>Model s OLS nepodporuje vizuály Q&amp;A, Rychlé přehledy a Inteligentní souhrn ani galerii datových typů v Excelu.</li>
+        <li>OLS se nepřenáší na vlastní funkce DAX (<a href="#sec-udf">2.9</a>): funkce, která používá skrytou míru, se sama neskryje. V názvu ani popisu funkce proto citlivé objekty neprozrazujte.</li>
+      </ul>
+    </div>
+
+    <!-- 2.8 -->
+    <div class="section" id="sec-svg" data-toc="UNICHAR a SVG">
+      <div class="section-header"><div class="section-num">2.8</div><h2>Indikátory UNICHAR a obrázky SVG z míry</h2></div>
+      <p>DAX umí vizuální dynamiku i bez vizuálů třetích stran: textové indikátory přes <code>UNICHAR</code> a obrázky SVG, které sestaví míra jako text.</p>
+
+      <h3>Indikátory UNICHAR – nejjednodušší varianta</h3>
+      <p>Metoda nevyžaduje žádné speciální nastavení. Míra vrátí text se symbolem Unicode (třeba šipkou), který Power BI zobrazí v kartě nebo tabulce.</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Symboly</button>
+          <button class="tab-btn" type="button">Příklad</button>
+        </div>
+        <div class="tab-panel">
+          <div class="table-wrap"><table class="compact">
+            <thead><tr><th>Symbol</th><th>UNICHAR()</th><th>Použití</th></tr></thead>
+            <tbody>
+              <tr><td>▲</td><td><code>UNICHAR ( 9650 )</code></td><td>kladná odchylka</td></tr>
+              <tr><td>▼</td><td><code>UNICHAR ( 9660 )</code></td><td>záporná odchylka</td></tr>
+              <tr><td>●</td><td><code>UNICHAR ( 9679 )</code></td><td>neutrální stav</td></tr>
+              <tr><td>★</td><td><code>UNICHAR ( 9733 )</code></td><td>hvězdičkové hodnocení</td></tr>
+              <tr><td>✓</td><td><code>UNICHAR ( 10003 )</code></td><td>splněno / OK</td></tr>
+            </tbody>
+          </table></div>
+          <p>Barvu do textu míry vložit nejde. Barvu šipky nastavíte podmíněným formátováním (<em>Barva písma › Pravidla</em> nebo <em>Hodnota pole</em>) podle číselné míry.</p>
+        </div>
+        <div class="tab-panel">
+          <p>Míra kombinuje šipku s hodnotou <code># VTGT</code> (odchylka od cíle) z modelu kurzu:</p>
+          <div class="code-block"><pre>
+-- # VTGT v modelu: IF ( ISBLANK ( [# TGT] ), BLANK (), [# Internet] - [# TGT] )
+# VTGT Trend =
+VAR _vtgt = [# VTGT]
+VAR _symbol =
+    IF (
+        _vtgt &gt;= 0,
+        UNICHAR ( 9650 ),   -- ▲
+        UNICHAR ( 9660 )    -- ▼
+    )
+VAR _hodnota = FORMAT ( ABS ( _vtgt ), "#,##0" )
+RETURN
+    IF (
+        ISBLANK ( _vtgt ),
+        BLANK (),
+        _symbol &amp; " " &amp; _hodnota
+    )
+</pre></div>
+          <div class="callout key"><div class="callout-icon">🔑</div><div>Výsledek je <code>▲ 12 450</code> nebo <code>▼ 3 200</code>. V podmíněném formátování nastavte barvu písma zelenou nebo červenou podle číselné míry <code># VTGT</code>.</div></div>
+        </div>
+      </div>
+
+      <h3>Ukazatel plnění v SVG – míra vrací obrázek</h3>
+      <p>Power BI zobrazí text jako obrázek, pokud začíná prefixem <code>data:image/svg+xml,</code> a pole má datovou kategorii <strong>Adresa URL obrázku</strong>. Míra tak sestaví celý kód SVG jako textový řetězec.</p>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div><strong>Nastavení:</strong> vyberte míru a v <em>Nástrojích měr › Kategorie dat</em> zvolte <em>Adresa URL obrázku</em>. Míru pak dejte do tabulky nebo matice, které obrázek vykreslí. Velikost obrázku nastavíte ve formátu vizuálu (<em>Velikost obrázku</em>).</div></div>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Anatomie SVG</button>
+          <button class="tab-btn" type="button">Míra % TGT Bar</button>
+        </div>
+        <div class="tab-panel">
+          <p>SVG je textový formát XML. Power BI přijme SVG zapsané přímo v adrese (data URI). Znak <code>#</code> v něm ale nesmí být, adresa by ho brala jako svůj konec. <strong>Řešení: pojmenované barvy</strong> (<code>green</code>, <code>orange</code>, <code>red</code>) místo hexadecimálních kódů, případně <code>%23</code> místo <code>#</code>.</p>
+          <div class="table-wrap"><table class="compact">
+            <thead><tr><th>Prvek SVG</th><th>Účel</th></tr></thead>
+            <tbody>
+              <tr><td><code>&lt;svg width='200' height='24'&gt;</code></td><td>rozměry plátna</td></tr>
+              <tr><td><code>&lt;rect fill='lightgray' rx='4'/&gt;</code></td><td>pozadí se zaoblenými rohy</td></tr>
+              <tr><td><code>&lt;rect width='…' fill='green'/&gt;</code></td><td>výplň podle hodnoty</td></tr>
+              <tr><td><code>&lt;text text-anchor='middle'&gt;</code></td><td>popisek uprostřed</td></tr>
+            </tbody>
+          </table></div>
+        </div>
+        <div class="tab-panel">
+          <p>Míra nad <code>% TGT</code> z modelu kurzu (<code>DIVIDE ( [# Internet], [# TGT] )</code>):</p>
+          <div class="code-block"><pre>
+% TGT Bar =
+VAR _pct = [% TGT]
+VAR _val = MIN ( 1, MAX ( 0, _pct ) )       -- ořez na 0–100 %
+VAR _w = ROUND ( _val * 200, 0 )            -- šířka výplně (0–200 px)
+VAR _color =
+    IF ( _pct &gt;= 1, "green",
+    IF ( _pct &gt;= 0.8, "orange",
+        "red" ) )
+VAR _label = FORMAT ( _pct, "0%" )
+RETURN
+    IF (
+        ISBLANK ( _pct ),
+        BLANK (),
+        "data:image/svg+xml,"
+            &amp; "&lt;svg xmlns='http://www.w3.org/2000/svg' width='200' height='24'&gt;"
+            &amp; "&lt;rect width='200' height='24' fill='lightgray' rx='4'/&gt;"
+            &amp; "&lt;rect width='" &amp; _w &amp; "' height='24' fill='" &amp; _color &amp; "' rx='4'/&gt;"
+            &amp; "&lt;text x='100' y='17' text-anchor='middle' font-size='12'"
+            &amp; " font-family='Arial' fill='white' font-weight='bold'&gt;"
+            &amp; _label
+            &amp; "&lt;/text&gt;&lt;/svg&gt;"
+    )
+</pre></div>
+          <div class="callout success"><div class="callout-icon">✅</div><div>Výsledek je zelený, oranžový nebo červený pruh se štítkem, například <code>87%</code>. Míře nastavte kategorii dat <em>Adresa URL obrázku</em> a dejte ji do tabulky.</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2.9 -->
+    <div class="section" id="sec-udf" data-toc="Vlastní funkce (UDF)">
+      <div class="section-header"><div class="section-num">2.9</div><h2>Vlastní funkce DAX (UDF) <span class="badge-adv">Pokročilé</span></h2></div>
+      <p><strong>Vlastní funkce</strong> (<em>user-defined functions</em>, UDF) zabalí logiku DAX do pojmenované funkce s parametry. Funkci pak voláte z měr, počítaných sloupců, výpočtů vizuálu i z jiných funkcí, stejně jako vestavěné funkce DAX. Logika je na jednom místě a změna se projeví všude.</p>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div><strong>Předpoklady:</strong> UDF jsou v Power BI Desktopu i ve službě obecně dostupné od verze z června 2026 (do té doby jako funkce ve verzi Preview). Model potřebuje úroveň kompatibility 1702 nebo vyšší. Funkce vytvoříte v zobrazení <strong>DAX dotazu</strong> nebo <strong>TMDL</strong>, v Průzkumníku modelu je najdete v uzlu <em>Funkce</em>. Tabular Editor ani Premium nejsou potřeba. <code>UNICHAR</code> a míry SVG z <a href="#sec-svg">2.8</a> fungují v jakékoli verzi.</div></div>
+
+      <h3>Zápis funkce</h3>
+      <p>V zobrazení DAX dotazu se funkce definuje klíčovým slovem <code>FUNCTION</code> v bloku <code>DEFINE</code>. Za názvem následují parametry v závorce, šipka <code>=&gt;</code> a tělo funkce. Do modelu ji uložíte tlačítkem <em>Aktualizovat model se změnami</em> (nebo odkazem <em>Update model: Add new function</em> nad definicí).</p>
+      <div class="code-block" data-title="obecný tvar"><pre>
+DEFINE
+    /// Popis funkce (zobrazí se v IntelliSense)
+    FUNCTION NazevFunkce =
+        ( parametr1 : TYP, parametr2 : TYP ) =&gt;
+            tělo funkce
+</pre></div>
+      <p>Typ parametru je nepovinný. Hodí se ale uvést, třeba <code>NUMERIC</code>, <code>INT64</code>, <code>STRING</code> nebo <code>TABLE</code>, protože DAX pak hodnotu převede, případně ohlásí chybu. Parametr se ve výchozím režimu (<code>VAL</code>) vyhodnotí jednou při volání, v kontextu volajícího výrazu, a do funkce vstoupí už hotová hodnota.</p>
+
+      <h3>Od počítaného sloupce k UDF – přepočet měny</h3>
+      <p>V modelu kurzu je přepočet měny počítaný sloupec <code>Sales Original</code>. UDF umožní stejnou logiku zavolat z libovolné míry přes <code>SUMX</code>, bez kopírování kódu.</p>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Krok 1 – počítaný sloupec Sales Original z modelu</div>
+        <div class="collapsible-body">
+          <p>Počítaný sloupec ve <code>FactInternetSales</code> funguje díky kontextu řádku, ale z míry ho nezavoláte:</p>
+          <div class="code-block" data-title="počítaný sloupec ve FactInternetSales"><pre>
+Sales Original =
+LOOKUPVALUE (
+    FactCurrencyRate[EndOfDayRate],
+    FactCurrencyRate[DateKey], FactInternetSales[OrderDateKey],
+    FactCurrencyRate[CurrencyKey], FactInternetSales[CurrencyKey]
+) * FactInternetSales[SalesAmount]
+</pre></div>
+          <p>Pro každý řádek faktu vyhledá směnný kurz ve <code>FactCurrencyRate</code> podle dvou klíčů (datum a měna). Problém: chceme-li totéž pro <code>FactResellerSales</code>, logiku zkopírujeme.</p>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Krok 2 – míra se SUMX (kontext řádku uvnitř iterátoru)</div>
+        <div class="collapsible-body">
+          <p><code>SUMX</code> prochází řádky, uvnitř iterace existuje kontext řádku a <code>LOOKUPVALUE</code> funguje:</p>
+          <div class="code-block" data-title="míra"><pre>
+# Internet CZK =
+SUMX (
+    FactInternetSales,
+    LOOKUPVALUE (
+        FactCurrencyRate[EndOfDayRate],
+        FactCurrencyRate[DateKey], FactInternetSales[OrderDateKey],
+        FactCurrencyRate[CurrencyKey], FactInternetSales[CurrencyKey]
+    ) * FactInternetSales[SalesAmount]
+)
+</pre></div>
+          <p>Funguje, ale stejnou logiku opakujeme v každé míře a pro každou faktovou tabulku. Když se změní struktura <code>FactCurrencyRate</code>, upravujeme ji na mnoha místech.</p>
+        </div>
+      </div>
+
+      <div class="collapsible open">
+        <div class="collapsible-header">Krok 3 – funkce ConvertToCZK</div>
+        <div class="collapsible-body">
+          <p>Funkci definujete v zobrazení DAX dotazu a uložíte do modelu. Řádek <code>EVALUATE</code> ji jen vyzkouší, klíče doplňte podle svých dat:</p>
+          <div class="code-block" data-title="zobrazení DAX dotazu"><pre>
+DEFINE
+    /// Přepočítá částku pomocí kurzu z FactCurrencyRate
+    /// @param {NUMERIC} amount - částka v původní měně
+    /// @param {INT64} dateKey - OrderDateKey (celé číslo RRRRMMDD)
+    /// @param {INT64} currencyKey - klíč měny z FactInternetSales nebo FactResellerSales
+    FUNCTION ConvertToCZK =
+        ( amount : NUMERIC, dateKey : INT64, currencyKey : INT64 ) =&gt;
+            VAR _rate =
+                LOOKUPVALUE (
+                    FactCurrencyRate[EndOfDayRate],
+                    FactCurrencyRate[DateKey], dateKey,
+                    FactCurrencyRate[CurrencyKey], currencyKey
+                )
+            RETURN
+                IF ( ISBLANK ( _rate ), amount, amount * _rate )
+
+EVALUATE
+{ ConvertToCZK ( 100, 20130101, 100 ) }
+</pre></div>
+          <p>Volání z měr, logika přepočtu je na jednom místě:</p>
+          <div class="code-block" data-title="míry volající UDF"><pre>
+-- Internet Sales v CZK
+# Internet CZK =
+SUMX (
+    FactInternetSales,
+    ConvertToCZK (
+        FactInternetSales[SalesAmount],
+        FactInternetSales[OrderDateKey],
+        FactInternetSales[CurrencyKey]
+    )
+)
+
+-- Reseller Sales v CZK: stejná UDF, jiná faktová tabulka
+# Reseller CZK =
+SUMX (
+    FactResellerSales,
+    ConvertToCZK (
+        FactResellerSales[SalesAmount],
+        FactResellerSales[OrderDateKey],
+        FactResellerSales[CurrencyKey]
+    )
+)
+</pre></div>
+          <p>Argumenty se vyhodnotí v kontextu řádku <code>SUMX</code> (režim <code>VAL</code>), takže funkce dostane hodnoty aktuálního řádku. Pozor na větev bez kurzu: funkce pak vrátí původní částku. Chcete-li chybějící kurz v součtu poznat, vraťte místo ní <code>BLANK ()</code>.</p>
+          <div class="callout success"><div class="callout-icon">✅</div><div><strong>Princip DRY</strong> (<em>Don't Repeat Yourself</em>, neopakuj se): logika <code>LOOKUPVALUE</code> je na jediném místě. Změna ve <code>FactCurrencyRate</code> znamená opravu jen ve funkci, ne ve všech mírách.</div></div>
+        </div>
+      </div>
+
+      <h3>UDF pro SVG – ProgressBarSVG</h3>
+      <p>Stejný vzor: opakující se kód SVG vytáhneme do pojmenované funkce. Tím oddělíme <em>výpočet hodnoty</em> od <em>jejího zobrazení</em>. Tentokrát funkci zapíšeme v zobrazení TMDL a uložíme tlačítkem <em>Použít</em>:</p>
+      <div class="code-block" data-lang="TMDL" data-title="zobrazení TMDL – funkce ProgressBarSVG"><pre>
+createOrReplace
+
+    /// Vrátí ukazatel plnění v SVG jako data URI
+    /// @param {NUMERIC} pct - hodnota 0.0–1.0 (např. [% TGT])
+    /// @param {STRING} fillColor - barva výplně: "green", "orange", "red" …
+    function ProgressBarSVG =
+        ( pct : NUMERIC, fillColor : STRING ) =&gt;
+            VAR _val = MIN ( 1, MAX ( 0, pct ) )
+            VAR _w = ROUND ( _val * 200, 0 )
+            VAR _label = FORMAT ( pct, "0%" )
+            RETURN
+                "data:image/svg+xml,"
+                    &amp; "&lt;svg xmlns='http://www.w3.org/2000/svg' width='200' height='24'&gt;"
+                    &amp; "&lt;rect width='200' height='24' fill='lightgray' rx='4'/&gt;"
+                    &amp; "&lt;rect width='" &amp; _w &amp; "' height='24' fill='" &amp; fillColor &amp; "' rx='4'/&gt;"
+                    &amp; "&lt;text x='100' y='17' text-anchor='middle' font-size='12'"
+                    &amp; " font-family='Arial' fill='white' font-weight='bold'&gt;"
+                    &amp; _label
+                    &amp; "&lt;/text&gt;&lt;/svg&gt;"
+</pre></div>
+
+      <p>Míra pak funkci zavolá a předá hodnotu i barvu, o které rozhodla sama:</p>
+      <div class="code-block" data-title="míra volající UDF"><pre>
+% TGT Bar v2 =
+VAR _pct = [% TGT]
+VAR _color =
+    IF ( _pct &gt;= 1, "green",
+    IF ( _pct &gt;= 0.8, "orange",
+        "red" ) )
+RETURN
+    IF (
+        ISBLANK ( _pct ),
+        BLANK (),
+        ProgressBarSVG ( _pct, _color )
+    )
+</pre></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div><strong>Výhoda abstrakce:</strong> chcete pruh zúžit z 200 px na 120 px? Změníte jen <code>ProgressBarSVG</code> a všechny míry, které ji volají, se upraví samy. Bez UDF byste hledali a upravovali každou míru zvlášť. Kategorii dat <em>Adresa URL obrázku</em> nastavte i míře <code>% TGT Bar v2</code>.</div></div>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Přístup</th><th>Složitost</th><th>Znovupoužitelnost</th><th>Požadavky</th></tr></thead>
+        <tbody>
+          <tr><td>Indikátor UNICHAR</td><td>nízká</td><td>–</td><td>Power BI Desktop</td></tr>
+          <tr><td>Míra SVG (přímo v míře)</td><td>střední</td><td>–</td><td>Power BI Desktop</td></tr>
+          <tr><td>UDF + SUMX</td><td>střední</td><td>vysoká</td><td>Power BI Desktop s podporou UDF (kompatibilita 1702+)</td></tr>
+          <tr><td>UDF pro SVG</td><td>nízká (volání)</td><td>vysoká</td><td>Power BI Desktop s podporou UDF (kompatibilita 1702+)</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+
+    <!-- Ověření -->
+    <div class="section" id="sec-overeni" data-toc="Ověřte si">
+      <div class="section-header"><div class="section-num">✔</div><h2>Ověřte si</h2></div>
+
+      <div class="quiz">
+        <div class="quiz-q">1. Proč je dynamická míra se <code>SWITCH</code> a dynamickým formátovacím řetězcem lepší než varianta, která výsledek převede přes <code>FORMAT</code>?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><code>FORMAT</code> vrací text. Textovou hodnotu vizuál neumí zobrazit v grafu, agregovat ani správně řadit a nejde na ni použít datový pruh. Míra se <code>SWITCH</code> vrací číslo a formát řeší zvlášť dynamický formátovací řetězec.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">2. V matici jsou míry <code>[Sales Amount]</code> a <code>[Quantity]</code> a do sloupců dáte calculation group se čtyřmi položkami. Kolik výpočtů uvidíte a kolik výrazů jste museli napsat?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Osm sloupců hodnot (2 míry × 4 položky), ale napsat bylo potřeba jen čtyři výrazy položek. Míry se nemění, položky na ně odkazují přes <code>SELECTEDMEASURE ()</code>.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">3. Položka YoY % v calculation group má formát <code>"0.0 %"</code>, položka YoY žádný vlastní formát. Proč?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Rozdíl YoY má stejné jednotky jako míra (Kč, kusy), proto přebírá její formát. Procentní změna má pro všechny míry stejný formát, a ten je potřeba nastavit explicitně, jinak by se zobrazila ve formátu míry, třeba jako 0 Kč.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">4. Uživatel chce v jednom grafu přepínat osu mezi regionem a kategorií produktu. Použijete dynamickou míru, nebo field parameter?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Field parameter se sloupci. Dynamická míra umí přepínat jen hodnotu (míru), osu vizuálu změnit nedokáže.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">5. Proč nefunguje <code>DATEADD ( DimDate[Date], -1, SELECTEDVALUE ( Interval[IntervalType] ) )</code> a jak to vyřešit?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Třetí argument <code>DATEADD</code> musí být klíčové slovo (<code>DAY</code>, <code>MONTH</code>, <code>QUARTER</code>, <code>YEAR</code>), ne text. Typ intervalu je potřeba rozvětvit přes <code>SWITCH</code> se samostatným <code>DATEADD</code> v každé větvi. Počet intervalů (druhý argument) naopak z proměnné předat lze.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">6. Role Provoz má přes OLS skrytý sloupec <code>Employee[Salary]</code>. Co uvidí uživatel této role ve vizuálu s mírou <code>[Průměrná mzda]</code> a co když je zároveň v jiné roli s filtrem RLS?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Míra odkazuje na skrytý sloupec, takže je skrytá také a vizuál ukáže chybu „pole nelze najít“. Pokud je uživatel zároveň v jiné roli s RLS, dostane při dotazu chybu, protože RLS a OLS nelze kombinovat z různých rolí. Filtr a oprávnění musí být v jedné roli.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">7. Dvě míry obsahují stejný kód pro sestavení obrázku SVG. Co se změní, když ho přesunete do UDF <code>ProgressBarSVG</code>?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Kód SVG bude na jediném místě. Míry jen spočítají hodnotu a barvu a zavolají funkci. Změna vzhledu (rozměry, písmo) se pak udělá jednou ve funkci a projeví se ve všech mírách.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">8. Co vrátí <code>SELECTEDVALUE ( 'Product Category'[Category] )</code> bez druhého argumentu, když uživatel v průřezu vybere dvě kategorie?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">BLANK. Hodnota není jedna a alternativní výsledek není zadaný.</div>
+      </div>
+    </div>
+
+    <div class="collapsible">
+      <div class="collapsible-header">Kam dál – doporučené zdroje</div>
+      <div class="collapsible-body">
+        <ul>
+          <li><a href="https://dax.guide/selectedvalue/" target="_blank" rel="noopener">dax.guide: SELECTEDVALUE</a></li>
+          <li><a href="https://learn.microsoft.com/power-bi/transform-model/calculation-groups" target="_blank" rel="noopener">Microsoft Learn: Calculation groups v Power BI Desktop</a></li>
+          <li><a href="https://learn.microsoft.com/power-bi/create-reports/desktop-dynamic-format-strings" target="_blank" rel="noopener">Microsoft Learn: Dynamické formátovací řetězce měr</a></li>
+          <li><a href="https://learn.microsoft.com/power-bi/create-reports/power-bi-field-parameters" target="_blank" rel="noopener">Microsoft Learn: Field parameters</a></li>
+          <li><a href="https://learn.microsoft.com/fabric/security/service-admin-object-level-security" target="_blank" rel="noopener">Microsoft Learn: Object-level security (OLS)</a> a <a href="https://learn.microsoft.com/analysis-services/tabular-models/object-level-security" target="_blank" rel="noopener">omezení OLS</a></li>
+          <li><a href="https://learn.microsoft.com/dax/best-practices/dax-user-defined-functions" target="_blank" rel="noopener">Microsoft Learn: DAX user-defined functions</a></li>
+          <li><a href="https://www.sqlbi.com/articles/introducing-calculation-groups/" target="_blank" rel="noopener">SQLBI: Introducing calculation groups</a></li>
+          <li><a href="https://dax.guide/selectedmeasure/" target="_blank" rel="noopener">dax.guide: SELECTEDMEASURE</a> a <a href="https://dax.guide/dateadd/" target="_blank" rel="noopener">DATEADD</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="summary">
+      <h3>Shrnutí</h3>
+      <ul>
+        <li><code>SELECTEDVALUE</code> vrátí jednu vybranou hodnotu, jinak alternativní výsledek nebo BLANK. Zkracuje <code>IF ( HASONEVALUE (…), VALUES (…), …)</code>.</li>
+        <li>Dynamická míra čte výběr z odpojené tabulky a přes <code>SWITCH</code> vrací číslo. Formát řídí dynamický formátovací řetězec, ne <code>FORMAT</code> uvnitř míry.</li>
+        <li>Míra, která vrací text, řídí titulek nebo barvu vizuálu (fx › Hodnota pole). Více vybraných hodnot spojí <code>CONCATENATEX</code>, <code>FORMAT</code> patří jen do textů, ne do hodnot.</li>
+        <li>Calculation group aplikuje položky (Aktuální, PY, YoY, YoY % …) na libovolnou míru přes <code>SELECTEDMEASURE ()</code>. Vytvoříte ji v Desktopu i v Tabular Editoru a každá položka může mít vlastní formát.</li>
+        <li>Field parameters přepínají míry i dimenze bez psaní kódu. Tabulku parametru tvoří řádky se zobrazovaným názvem, <code>NAMEOF</code> a pořadím.</li>
+        <li>Řízený časový posun: typ intervalu <code>DATEADD</code> přes <code>SWITCH</code>, počet intervalů klidně z proměnné nebo číselného parametru.</li>
+        <li>OLS skryje tabulky a sloupce včetně názvů a míry, které na ně odkazují. Nastavuje se v zobrazení TMDL nebo v Tabular Editoru, platí jen pro Prohlížející a s RLS se nesmí míchat z různých rolí.</li>
+        <li><code>UNICHAR</code> dá textový indikátor, míra s kategorií Adresa URL obrázku vykreslí SVG. Opakovanou logiku zabalte do UDF (<code>FUNCTION … =&gt;</code>), obecně dostupných od června 2026.</li>
+      </ul>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

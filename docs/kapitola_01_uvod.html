@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Úvod do DAX — GOC644</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu kapitol, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">Téma 1 / 10</div>
+      <h1>Úvod do DAX</h1>
+      <div class="hero-subtitle">Co je DAX, odkud pochází a kde ho potkáte. Datové typy a převody mezi nimi, práce s textem a datem, operátory, logické a podmíněné funkce, zvláštní hodnota BLANK a ošetření chyb.</div>
+      <div class="hero-meta"><span>⏱ cca 75–90 minut</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>Po této kapitole budete umět</h3>
+      <ul>
+        <li>vysvětlit, čím se DAX liší od vzorců v Excelu a kde všude se používá,</li>
+        <li>přečíst a správně naformátovat vnořené volání funkcí,</li>
+        <li>rozlišit datový typ a formát sloupce a odhadnout, jak DAX převede typy sám,</li>
+        <li>použít základní textové funkce a převést typ výslovně,</li>
+        <li>počítat s datem a časem jako s číslem a odvodit z data rok, měsíc nebo den v týdnu,</li>
+        <li>použít správný operátor, spojit podmínky a zkrátit je operátorem <code>IN</code>,</li>
+        <li>zapsat podmínku pomocí <code>IF</code> a nahradit vnořené <code>IF</code> přehledným <code>SWITCH</code>, i ve variantě <code>SWITCH ( TRUE (), … )</code>,</li>
+        <li>vědět, jak se ve výpočtech chová BLANK, kde vzniká chyba a jak bezpečně dělit funkcí <code>DIVIDE</code>.</li>
+      </ul>
+    </div>
+
+    <!-- 1.1 -->
+    <div class="section" id="sec-co-je-dax" data-toc="Co je DAX">
+      <div class="section-header"><div class="section-num">1.1</div><h2>Co je DAX</h2></div>
+      <p class="lead"><strong>DAX</strong> (<em>Data Analysis Expressions</em>) je dotazovací a výrazový jazyk určený pro datové modely a obchodní výpočty.</p>
+      <p>Vznikl pro doplněk Power Pivot v Excelu. Dnes ho stejně používá Power BI a SQL Server Analysis Services v režimu Tabular. Co se naučíte v jednom z těchto nástrojů, platí i v ostatních.</p>
+      <p>Jazyk obsahuje přes 200 funkcí, konstant a operátorů. Kompletní popis najdete v dokumentaci Microsoftu na <a href="https://learn.microsoft.com/dax" target="_blank" rel="noopener">learn.microsoft.com/dax</a>.</p>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>DAX nezná buňky. Pracuje s celými <strong>sloupci a tabulkami</strong>, takže se podobá spíš SQL nebo MDX než vzorcům v Excelu. Kdo přichází z Excelu, musí přestat myslet v buňkách typu <code>A1</code>.</div></div>
+    </div>
+
+    <!-- 1.2 -->
+    <div class="section" id="sec-historie" data-toc="Odkud se DAX vzal">
+      <div class="section-header"><div class="section-num">1.2</div><h2>Odkud se DAX vzal</h2></div>
+      <p>DAX vznikl v roce 2010 a od té doby se postupně rozšířil do všech analytických nástrojů Microsoftu. Jeho kořeny ale sahají do konce 90. let:</p>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 800 160" role="img" aria-labelledby="dg-k01-timeline">
+          <title id="dg-k01-timeline">Časová osa vývoje DAX: 2010 Power Pivot pro Excel 2010 (první verze DAX), 2012 SQL Server 2012 Analysis Services Tabular, 2015 Power BI Desktop a proměnné VAR, 2017 Azure Analysis Services, 2023+ Microsoft Fabric, DAX Query View a výpočty vizuálu</title>
+          
+          <line class="line" x1="20" y1="62" x2="780" y2="62"/>
+          <text class="t-head hl" x="80" y="38" text-anchor="middle">2010</text>
+          <circle class="hl" cx="80" cy="62" r="9"/>
+          <text x="80" y="98" text-anchor="middle">Power Pivot pro Excel</text>
+          <text x="80" y="117" text-anchor="middle">2010 – první verze DAX</text>
+          <text class="t-head" x="240" y="38" text-anchor="middle">2012</text>
+          <circle class="box-navy" cx="240" cy="62" r="9"/>
+          <text x="240" y="98" text-anchor="middle">SQL Server 2012</text>
+          <text x="240" y="117" text-anchor="middle">Analysis Services</text>
+          <text x="240" y="136" text-anchor="middle">Tabular</text>
+          <text class="t-head" x="400" y="38" text-anchor="middle">2015</text>
+          <circle class="box-navy" cx="400" cy="62" r="9"/>
+          <text x="400" y="98" text-anchor="middle">Power BI Desktop;</text>
+          <text x="400" y="117" text-anchor="middle">DAX dostal</text>
+          <text x="400" y="136" text-anchor="middle">proměnné (VAR)</text>
+          <text class="t-head" x="560" y="38" text-anchor="middle">2017</text>
+          <circle class="box-navy" cx="560" cy="62" r="9"/>
+          <text x="560" y="98" text-anchor="middle">Azure Analysis</text>
+          <text x="560" y="117" text-anchor="middle">Services</text>
+          <text class="t-head" x="720" y="38" text-anchor="middle">2023+</text>
+          <circle class="box-navy" cx="720" cy="62" r="9"/>
+          <text x="720" y="98" text-anchor="middle">Microsoft Fabric,</text>
+          <text x="720" y="117" text-anchor="middle">DAX Query View,</text>
+          <text x="720" y="136" text-anchor="middle">výpočty vizuálu</text>
+        </svg>
+        <figcaption>Časová osa od první verze v Power Pivotu (oranžově) po Fabric. Podrobnosti ke každému roku jsou v tabulce pod ní.</figcaption>
+      </figure>
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Rok</th><th>Co přinesl</th></tr></thead>
+        <tbody>
+          <tr><td>1998–2000</td><td>předchůdce: OLAP Services v SQL Serveru 7.0 (od SQL Serveru 2000 pod názvem Analysis Services) a dotazovací jazyk MDX pro multidimenzionální kostky</td></tr>
+          <tr><td>2010</td><td>Power Pivot pro Excel 2010, první verze DAX</td></tr>
+          <tr><td>2012</td><td>SQL Server 2012 Analysis Services Tabular</td></tr>
+          <tr><td>2015</td><td>Power BI Desktop, DAX dostal proměnné (<code>VAR</code>)</td></tr>
+          <tr><td>2017</td><td>Azure Analysis Services</td></tr>
+          <tr><td>2023+</td><td>Microsoft Fabric, zobrazení dotazů DAX, výpočty vizuálu</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Co si DAX vypůjčil od jiných jazyků</h3>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Z Excelu</strong>Způsob zápisu funkcí a mnoho jejich jmen: <code>IF</code>, <code>LEFT</code>, <code>YEAR</code>, <code>DATE</code> …</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Ze SQL</strong>Práci s tabulkami a relacemi. Tabulky se propojují bez <code>JOIN</code> (spojení zajistí relace v modelu) a seskupování připomíná <code>GROUP BY</code>.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Z MDX (Analysis Services)</strong>Míry a kontext filtru. Výsledek míry závisí na tom, kde v sestavě stojí (podrobně v <a href="kapitola_04_kontext.html">kapitole 4</a>).</div></div>
+
+      <h3>SQL a DAX vedle sebe</h3>
+      <p>Stejnou otázku „kolik jsme prodali v jednotlivých kategoriích produktů“ položíme v obou jazycích. V SQL musíte tabulky spojit a výsledek seskupit sami. V DAX spojení zajistí relace <code>Product</code> 1 → * <code>Sales</code> v modelu:</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">SQL</button>
+          <button class="tab-btn" type="button">Dotaz DAX</button>
+          <button class="tab-btn" type="button">Míra ve vizuálu</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block" data-lang="SQL"><pre>
+SELECT
+    p.Category,
+    SUM ( s.Quantity * s.UnitPrice ) AS SalesAmount
+FROM Sales AS s
+    INNER JOIN Product AS p
+        ON p.ProductKey = s.ProductKey
+GROUP BY p.Category
+</pre></div>
+          <p>Spojení tabulek píšete do každého dotazu znovu (<code>JOIN … ON</code>) a sloupce pro seskupení vyjmenujete v <code>GROUP BY</code>.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+EVALUATE
+SUMMARIZECOLUMNS (
+    'Product'[Category],
+    "Sales Amount", SUMX ( Sales, Sales[Quantity] * Sales[Unit Price] )
+)
+</pre></div>
+          <p><code>SUMMARIZECOLUMNS</code> seskupí podle kategorie podobně jako <code>GROUP BY</code>. Žádné <code>JOIN</code> v dotazu není: filtr z kategorie dorazí do Sales po relaci v modelu. Dotazům se věnuje <a href="goc6441_03_dotazy.html">kapitola 3 kurzu GOC6441</a>.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+Sales Amount =
+SUMX ( Sales, Sales[Quantity] * Sales[Unit Price] )
+</pre></div>
+          <p>V sestavě nepíšete ani seskupení. Míru dáte do tabulky vedle sloupce <code>'Product'[Category]</code> a vizuál si dotaz z předchozí záložky sestaví sám.</p>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Relace se v DAX definují jednou v modelu a platí pro všechny míry a vizuály. Proto v DAX skoro nikdy nepíšete spojení tabulek.</div></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Kompletní reference funkcí: <a href="https://dax.guide" target="_blank" rel="noopener">dax.guide</a> a <a href="https://learn.microsoft.com/dax" target="_blank" rel="noopener">learn.microsoft.com/dax</a>. Články a osvědčené vzory: <a href="https://www.sqlbi.com" target="_blank" rel="noopener">sqlbi.com</a>.</div></div>
+    </div>
+
+    <!-- 1.3 -->
+    <div class="section" id="sec-funkcni" data-toc="DAX je funkční jazyk">
+      <div class="section-header"><div class="section-num">1.3</div><h2>DAX je funkční jazyk</h2></div>
+      <p>V DAX nepíšete posloupnost příkazů. Každý výpočet je <strong>volání funkce</strong>, jejímiž argumenty jsou další funkce. Ukázka vnořuje do <code>SUMX</code> funkce <code>FILTER</code>, <code>VALUES</code> a <code>IF</code>:</p>
+
+      <div class="code-block"><pre>
+SUMX (
+    FILTER (
+        VALUES ( 'Date'[Year] ),
+        'Date'[Year] &lt; 2005
+    ),
+    IF (
+        'Date'[Year] &gt;= 2000,
+        [Sales Amount] * 100,
+        [Sales Amount] * 90
+    )
+)
+</pre></div>
+
+      <h3>Jak ukázku číst</h3>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>VALUES a FILTER připraví tabulku</strong><code>VALUES</code> vrátí seznam roků a <code>FILTER</code> z něj nechá jen roky před 2005.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>SUMX projde roky jeden po druhém</strong>Pro každý rok vyhodnotí druhý argument, tedy <code>IF</code>.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>IF rozhodne o násobku</strong>Od roku 2000 vynásobí <code>[Sales Amount]</code> stem, u starších roků devadesáti. <code>SUMX</code> výsledky za všechny roky sečte.</div></div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div><strong>Formátování má zásadní význam.</strong> Každý argument dejte na vlastní řádek a odsazujte podle vnoření. Takový kód se čte jako strom funkcí a chybějící závorku nebo argument hned uvidíte. S formátováním pomůže <a href="https://www.daxformatter.com" target="_blank" rel="noopener">daxformatter.com</a>.</div></div>
+
+      <h3>Komentáře v kódu</h3>
+      <p>Do výrazu můžete psát komentáře, které DAX při výpočtu přeskočí. Hodí se k vysvětlení, <em>proč</em> je výpočet napsaný právě takto:</p>
+      <div class="code-block"><pre>
+-- jednořádkový komentář (stejně jako v SQL)
+// také jednořádkový komentář
+/* komentář přes
+   více řádků */
+Sales Amount =
+SUMX (
+    Sales,
+    Sales[Quantity] * Sales[Unit Price]  // komentář může stát i na konci řádku
+)
+</pre></div>
+      <ul>
+        <li><code>--</code> a <code>//</code> platí do konce řádku,</li>
+        <li><code>/* … */</code> obalí libovolný úsek, i přes více řádků.</li>
+      </ul>
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Tři lomítka <code>///</code> nad definicí míry v zobrazení dotazů DAX mají zvláštní význam: text se při uložení míry do modelu stane jejím <strong>popisem</strong>, který se uživatelům ukáže v nápovědě u pole. Víc v <a href="goc6441_03_dotazy.html#sec-rychle-info">kapitole 3 kurzu GOC6441</a>.</div></div>
+    </div>
+
+    <!-- 1.4 -->
+    <div class="section" id="sec-kde" data-toc="Kde všude najdete DAX">
+      <div class="section-header"><div class="section-num">1.4</div><h2>Kde všude najdete DAX</h2></div>
+      <p>DAX nepíšete jen do měr. Nejvíc ho najdete přímo v <strong>sémantickém modelu</strong>, kde jsou uložené:</p>
+      <ul>
+        <li>míry, počítané sloupce a počítané tabulky,</li>
+        <li>role zabezpečení na úrovni řádků (RLS),</li>
+        <li>calculation groups,</li>
+        <li>dynamické formáty,</li>
+        <li>uživatelské funkce.</li>
+      </ul>
+      <p>Kromě modelu se DAX používá ještě na dvou místech:</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Dotazy DAX</h4>
+          <div class="sub">dotazy, které vracejí tabulku</div>
+          <ul>
+            <li>zobrazení dotazů DAX v Power BI Desktopu,</li>
+            <li>Tabular Editor,</li>
+            <li>DAX Studio,</li>
+            <li>notebooky ve Fabricu (Semantic Link).</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Report a vizuály</h4>
+          <div class="sub">výpočty uložené v sestavě</div>
+          <ul>
+            <li>míry reportu (definované v sestavě, ne v modelu),</li>
+            <li>výpočty vizuálu,</li>
+            <li>dotaz, který posílá každý vizuál.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Každý vizuál posílá do modelu <strong>dotaz DAX</strong>. Uvidíte ho v Analyzátoru výkonu: u vizuálu rozbalte záznam a zvolte <em>Kopírovat dotaz</em>. Dotazům se věnuje <a href="goc6441_03_dotazy.html">kapitola 3 kurzu GOC6441</a>.</div></div>
+      <p>Přehledný článek o tom, kde všude se DAX v sémantickém modelu používá, najdete na <a href="https://blog.tabulareditor.com/2024/04/30/dax-basics-in-a-semantic-model/" target="_blank" rel="noopener">blogu Tabular Editoru</a>.</p>
+    </div>
+
+    <!-- 1.5 -->
+    <div class="section" id="sec-produkty" data-toc="Power BI, SSAS, Power Pivot">
+      <div class="section-header"><div class="section-num">1.5</div><h2>Power BI, Analysis Services a Power Pivot</h2></div>
+      <p>Tři produkty sdílejí jeden engine (VertiPaq) a jeden jazyk DAX. Liší se tím, kde model vzniká, kde běží a kdo se k němu připojí.</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th></th><th>Power BI</th><th>Analysis Services Tabular</th><th>Power Pivot v Excelu</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Kde model tvoříte</strong></td><td>Power BI Desktop, ve Fabricu i v prohlížeči</td><td>Visual Studio s rozšířením Analysis Services Projects</td><td>Excel, okno Power Pivot</td></tr>
+          <tr><td><strong>Kde model běží</strong></td><td>lokálně v Desktopu, po publikování ve službě Power BI / Fabric</td><td>server SSAS (on-premise) nebo Azure Analysis Services</td><td>uvnitř sešitu .xlsx</td></tr>
+          <tr><td><strong>Kdo se připojuje</strong></td><td>sestavy Power BI, Excel (Analyzovat v Excelu)</td><td>Power BI (Live Connection), Excel, Reporting Services</td><td>kontingenční tabulky a funkce CUBE v sešitu</td></tr>
+          <tr><td><strong>Zabezpečení</strong></td><td>role RLS a OLS v modelu</td><td>role s oprávněním (Read, Administrator …) a k tomu RLS a OLS</td><td>žádné, kdo má sešit, vidí všechno</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Jazyk je stejný, ale Power Pivot v Excelu zůstal za Power BI pozadu. Nenajdete v něm například <strong>výpočty vizuálu</strong>, <strong>calculation groups</strong>, <strong>parametry polí</strong> (<em>field parameters</em>), oboustranné relace ani role zabezpečení. Když narazíte na postup, který v Excelu nejde, je to obvykle tímto.</div></div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div>Model z Power Pivotu jde importovat do Power BI Desktopu i do projektu Analysis Services. DAX se přenese beze změn.</div></div>
+    </div>
+
+    <!-- 1.6 -->
+    <div class="section" id="sec-typy" data-toc="Datové typy">
+      <div class="section-header"><div class="section-num">1.6</div><h2>Datové typy v DAX</h2></div>
+      <p>Každý sloupec i výsledek výrazu má datový typ. DAX jich zná jen několik:</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Skupina</th><th>Datový typ</th><th>Obsah</th></tr></thead>
+        <tbody>
+          <tr><td rowspan="5">Číselné (Numeric)</td><td>Integer</td><td>celé číslo (64 bitů)</td></tr>
+          <tr><td>Decimal</td><td>desetinné číslo</td></tr>
+          <tr><td>Currency</td><td>měna, desetinné číslo s pevnými 4 desetinnými místy</td></tr>
+          <tr><td>Date (DateTime)</td><td>datum, nebo datum a čas</td></tr>
+          <tr><td>Boolean</td><td>pravda / nepravda</td></tr>
+          <tr><td>Text</td><td>String</td><td>text</td></tr>
+          <tr><td>Binární</td><td>Binary</td><td>binární objekty</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Datový typ není formát</h3>
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Formát</h4>
+          <div class="sub">mění jen zobrazení</div>
+          <ul>
+            <li>Datum zobrazíte jinak, číslo jako procenta.</li>
+            <li>Obsah sloupce zůstává stejný.</li>
+            <li>Informace se nikdy neztratí, formát můžete kdykoli vrátit.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Datový typ</h4>
+          <div class="sub">mění uložená data</div>
+          <ul>
+            <li>Při změně z desetinného na celé číslo se desetinná část ztratí.</li>
+            <li>Zpětná změna na desetinné číslo ji nevrátí.</li>
+            <li>Původní hodnoty se objeví až po aktualizaci tabulky ze zdroje.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Datový typ a formát nejsou totéž. Formát je jen způsob, jak se hodnota zobrazí. Když chcete číslo jen zaokrouhleně <em>ukázat</em>, změňte formát, ne typ.</div></div>
+    </div>
+
+    <!-- 1.7 -->
+    <div class="section" id="sec-konverze" data-toc="Konverze typů">
+      <div class="section-header"><div class="section-num">1.7</div><h2>Konverze datových typů</h2></div>
+      <p>Když se ve výrazu potkají hodnoty různých typů, musí se jedna z nich převést. DAX to umí dvěma způsoby: <strong>implicitně</strong>, kdy převod udělá sám podle operátoru, a <strong>explicitně</strong>, kdy převod zapíšete funkcí.</p>
+
+      <h3>Implicitní konverze: rozhoduje operátor</h3>
+      <p>DAX převádí hodnoty na potřebný typ sám. Jaký typ výsledek dostane, určuje <strong>operátor</strong>, ne typ vstupů:</p>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Výraz</th><th>Výsledek</th><th>Typ výsledku</th><th>Proč</th></tr></thead>
+        <tbody>
+          <tr><td><code>"5" + "4"</code></td><td>9</td><td>celé číslo (Integer)</td><td><code>+</code> je aritmetický operátor a chce čísla, texty proto převede na čísla</td></tr>
+          <tr><td><code>5 &amp; 4</code></td><td>"54"</td><td>text (String)</td><td><code>&amp;</code> spojuje text, čísla proto převede na text</td></tr>
+          <tr><td><code>TRUE + 1</code></td><td>2</td><td>celé číslo (Integer)</td><td>TRUE se při počítání chová jako 1, FALSE jako 0</td></tr>
+          <tr><td><code>"A" + 1</code></td><td>chyba</td><td>–</td><td>text „A“ nejde převést na číslo</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Typ výsledku určuje operátor: <code>+</code> počítá s čísly, <code>&amp;</code> spojuje text. Když převod nejde, výraz skončí chybou.</div></div>
+
+      <h3>Explicitní konverze: převod zapíšete sami</h3>
+      <p>Na implicitní převod se nemusíte spoléhat. Když chcete mít typ výsledku pod kontrolou, nebo když text převést „sám od sebe“ nejde, použijte funkci:</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Funkce</th><th>Převod</th><th>Příklad</th><th>Výsledek</th></tr></thead>
+        <tbody>
+          <tr><td><code>VALUE</code></td><td>text → číslo</td><td><code>VALUE ( "123" )</code></td><td>123</td></tr>
+          <tr><td><code>DATEVALUE</code></td><td>text → datum</td><td><code>DATEVALUE ( "2024-01-15" )</code></td><td>15. 1. 2024</td></tr>
+          <tr><td><code>TIMEVALUE</code></td><td>text → čas</td><td><code>TIMEVALUE ( "14:30" )</code></td><td>14:30</td></tr>
+          <tr><td><code>INT</code></td><td>číslo → celé číslo (zaokrouhlí dolů)</td><td><code>INT ( 3.7 )</code></td><td>3</td></tr>
+          <tr><td><code>CURRENCY</code></td><td>číslo → měna (4 desetinná místa)</td><td><code>CURRENCY ( 3.666666 )</code></td><td>3,6667</td></tr>
+          <tr><td><code>FORMAT</code></td><td>hodnota → text v zadaném formátu</td><td><code>FORMAT ( 0.256, "0.0 %" )</code></td><td>"25,6 %"</td></tr>
+          <tr><td><code>CONVERT</code></td><td>výraz → libovolný zadaný typ</td><td><code>CONVERT ( 1234, STRING )</code></td><td>"1234"</td></tr>
+        </tbody>
+      </table></div>
+      <p class="table-caption">Desetinná čárka nebo tečka ve výsledku <code>FORMAT</code> a <code>CURRENCY</code> se řídí místním nastavením modelu.</p>
+
+      <div class="code-block"><pre>
+-- obecný převod: druhý argument je cílový typ
+-- (BOOLEAN, CURRENCY, DATETIME, DOUBLE, INTEGER, STRING)
+CONVERT ( "2024-01-15", DATETIME )
+
+-- hodnota → text v zadaném formátu
+FORMAT ( 'Date'[Date], "yyyy-MM" ) -- například "2024-03"
+</pre></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div><strong>Kde je funkce TEXT?</strong> Excelová funkce <code>TEXT</code> v DAX neexistuje. Její roli plní <code>FORMAT</code> se stejnými formátovacími řetězci (<code>"0.00"</code>, <code>"yyyy-MM-dd"</code>…). Převod na text bez formátování zvládne <code>CONVERT ( hodnota, STRING )</code> nebo spojení s prázdným textem <code>hodnota &amp; ""</code>.</div></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><code>FORMAT</code> vrací <strong>text</strong>: výsledek už nesečtete a v ose grafu se řadí abecedně, ne podle data. Platí to, co u formátu sloupce v 1.6: zobrazení a datový typ jsou dvě různé věci. Pozor také na <code>INT</code> u záporných čísel: zaokrouhluje dolů, takže <code>INT ( -3.7 )</code> vrátí −4. Pokud chcete desetinnou část jen useknout, použijte <code>TRUNC</code>.</div></div>
+    </div>
+
+    <!-- 1.8 -->
+    <div class="section" id="sec-text" data-toc="Textové funkce">
+      <div class="section-header"><div class="section-num">1.8</div><h2>Textové funkce</h2></div>
+      <p>S textem se v DAX pracuje hlavně v počítaných sloupcích. Textové funkce mají většinou stejná jména i chování jako v Excelu:</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Funkce</th><th>Příklad</th><th>Výsledek</th></tr></thead>
+        <tbody>
+          <tr><td><code>LEFT</code>, <code>RIGHT</code></td><td><code>LEFT ( "Praha", 3 )</code></td><td>"Pra"</td></tr>
+          <tr><td><code>MID</code></td><td><code>MID ( "Praha", 2, 3 )</code></td><td>"rah"</td></tr>
+          <tr><td><code>LEN</code></td><td><code>LEN ( "Praha" )</code></td><td>5</td></tr>
+          <tr><td><code>UPPER</code>, <code>LOWER</code></td><td><code>UPPER ( "cz" )</code></td><td>"CZ"</td></tr>
+          <tr><td><code>TRIM</code></td><td><code>TRIM ( "  a   b " )</code></td><td>"a b"</td></tr>
+          <tr><td><code>SEARCH</code>, <code>FIND</code></td><td><code>SEARCH ( "b", "ABC" )</code></td><td>2</td></tr>
+          <tr><td><code>SUBSTITUTE</code></td><td><code>SUBSTITUTE ( "1-2", "-", "/" )</code></td><td>"1/2"</td></tr>
+          <tr><td><code>&amp;</code></td><td><code>"A" &amp; "B" &amp; "C"</code></td><td>"ABC"</td></tr>
+          <tr><td><code>CONCATENATE</code></td><td><code>CONCATENATE ( "A", "B" )</code></td><td>"AB"</td></tr>
+          <tr><td><code>CONCATENATEX</code></td><td><code>CONCATENATEX ( VALUES ( 'Product'[Color] ), 'Product'[Color], ", " )</code></td><td>například "Black, Red, White"</td></tr>
+        </tbody>
+      </table></div>
+
+      <p><code>TRIM</code> odstraní mezery na začátku a na konci a vícenásobné mezery uvnitř textu nahradí jednou. <code>SEARCH</code> a <code>FIND</code> vracejí pozici, na které hledaný text začíná.</p>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><code>CONCATENATE</code> přijme <strong>jen dva argumenty</strong>, na rozdíl od stejnojmenné funkce v Excelu. <code>CONCATENATE ( "A", "B", "C" )</code> skončí chybou. Víc textů spojte operátorem <code>&amp;</code>. Hodnoty z celého sloupce nebo tabulky spojí <code>CONCATENATEX</code>: projde tabulku řádek po řádku a výsledky oddělí zadaným oddělovačem.</div></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div><code>SEARCH</code> nerozlišuje velikost písmen, <code>FIND</code> ano.</div></div>
+    </div>
+
+    <!-- 1.9 -->
+    <div class="section" id="sec-datum" data-toc="Datum a čas">
+      <div class="section-header"><div class="section-num">1.9</div><h2>Datum a čas je desetinné číslo</h2></div>
+      <p>DAX ukládá datum a čas jako jedno desetinné číslo. Například hodnota <strong>45292,25</strong> znamená 1. 1. 2024 v 6:00:</p>
+
+      <figure class="figure diagram narrow">
+        <svg viewBox="0 0 540 186" role="img" aria-labelledby="dg-k01-datenum">
+          <title id="dg-k01-datenum">Číslo 45292.25 rozdělené na celou část 45292 (počet dní od 30. 12. 1899, tedy 1. 1. 2024) a desetinnou část .25 (čtvrtina dne, tedy 6:00)</title>
+          <defs><marker id="dg-k01-datenum-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <rect class="box-dim" x="150" y="16" width="130" height="48" rx="4"/>
+          <text class="t-head" x="215" y="46" text-anchor="middle">45292</text>
+          <rect class="box-fact" x="280" y="16" width="90" height="48" rx="4"/>
+          <text class="t-head hl" x="325" y="46" text-anchor="middle">.25</text>
+          <line class="line" x1="215" y1="64" x2="140" y2="104" marker-end="url(#dg-k01-datenum-arr)"/>
+          <line class="line" x1="325" y1="64" x2="395" y2="104" marker-end="url(#dg-k01-datenum-arr)"/>
+          <text class="t-head" x="140" y="126" text-anchor="middle">Celá část</text>
+          <text class="t-small" x="140" y="147" text-anchor="middle">počet dní od 30. 12. 1899</text>
+          <text class="t-head" x="140" y="170" text-anchor="middle">→ 1. 1. 2024</text>
+          <text class="t-head hl" x="395" y="126" text-anchor="middle">Desetinná část</text>
+          <text class="t-small" x="395" y="147" text-anchor="middle">část dne, 1 s = 1 / (24 × 60 × 60)</text>
+          <text class="t-head hl" x="395" y="170" text-anchor="middle">→ 6:00 (¼ dne)</text>
+        </svg>
+        <figcaption>Celá část čísla (modře) určuje den, desetinná část (oranžově) čas.</figcaption>
+      </figure>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Celá část = den</strong>Počet dní od 30. 12. 1899. Hodnota 45292 odpovídá 1. 1. 2024.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Desetinná část = čas</strong>Část dne. Jedna sekunda je 1 / (24 × 60 × 60) dne, hodnota 0,25 je čtvrtina dne, tedy 6:00.</div></div>
+
+      <p>Díky tomu se s datem počítá jako s číslem:</p>
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Zápis</th><th>Význam</th></tr></thead>
+        <tbody>
+          <tr><td><code>Date + 1</code></td><td>zítřek</td></tr>
+          <tr><td><code>Date - 1</code></td><td>včerejšek</td></tr>
+          <tr><td class="n">1</td><td>24 hodin</td></tr>
+          <tr><td class="n">0.25</td><td>¼ dne = 6 hodin</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Jak zapsat datum přímo ve vzorci</div>
+        <div class="collapsible-body">
+          <p>Datum můžete do výrazu zapsat jako literál s předponou <code>dt</code>:</p>
+          <ul>
+            <li>datum: <code>dt"YYYY-MM-DD"</code>, například <code>dt"1999-12-31"</code> je 31. 12. 1999,</li>
+            <li>datum a čas: <code>dt"YYYY-MM-DDThh:mm:ss"</code> nebo <code>dt"YYYY-MM-DD hh:mm:ss"</code>. Zápisy <code>dt"2021-05-24T12:00:00"</code> i <code>dt"2021-05-24 12:00:00"</code> znamenají poledne 24. 5. 2021.</li>
+          </ul>
+          <p>Stejné datum vrátí i funkce <code>DATE ( 1999, 12, 31 )</code> z <a href="#sec-datum-funkce">následující sekce</a>.</p>
+        </div>
+      </div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div>Pokud zdroj obsahuje datum i čas, rozdělte je v modelu do dvou sloupců. Každý z nich má mnohem méně různých hodnot (menší kardinalitu), takže se lépe komprimuje.</div></div>
+    </div>
+
+    <!-- 1.10 -->
+    <div class="section" id="sec-datum-funkce" data-toc="Datumové funkce">
+      <div class="section-header"><div class="section-num">1.10</div><h2>Datumové funkce pro počítané sloupce</h2></div>
+      <p>Z data uloženého jako číslo vytáhnou rok, měsíc nebo den v týdnu datumové funkce. Ty zde jsou skalární: vracejí jednu hodnotu. Hodí se do datumové tabulky a do podmínek. Příklady počítají se čtvrtkem 15. 8. 2024 ve sloupci <code>[Datum]</code>.</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Funkce</th><th>Příklad</th><th>Výsledek</th></tr></thead>
+        <tbody>
+          <tr><td><code>DATE</code></td><td><code>DATE ( 2024, 8, 15 )</code></td><td>15. 8. 2024</td></tr>
+          <tr><td><code>TODAY</code>, <code>NOW</code></td><td><code>TODAY ()</code></td><td>dnešní datum (<code>NOW</code> i s časem)</td></tr>
+          <tr><td><code>YEAR</code>, <code>MONTH</code>, <code>DAY</code></td><td><code>MONTH ( [Datum] )</code></td><td>8</td></tr>
+          <tr><td><code>QUARTER</code></td><td><code>QUARTER ( [Datum] )</code></td><td>3</td></tr>
+          <tr><td><code>WEEKDAY</code></td><td><code>WEEKDAY ( [Datum], 2 )</code></td><td>4 (s typem 2 je 1 = pondělí)</td></tr>
+          <tr><td><code>WEEKNUM</code></td><td><code>WEEKNUM ( [Datum], 21 )</code></td><td>33 (typ 21 = týden podle ISO)</td></tr>
+          <tr><td><code>EDATE</code></td><td><code>EDATE ( [Datum], 3 )</code></td><td>15. 11. 2024</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Sloupce datumové tabulky</h3>
+      <p>Typické použití jsou počítané sloupce v tabulce Date:</p>
+      <div class="code-block"><pre>
+Rok =
+YEAR ( 'Date'[Date] )
+
+Měsíc =
+FORMAT ( 'Date'[Date], "MMMM", "cs-CZ" )
+
+Je víkend =
+WEEKDAY ( 'Date'[Date], 2 ) &gt; 5
+</pre></div>
+      <p>Sloupec <code>Měsíc</code> vrátí český název měsíce (třetí argument <code>FORMAT</code> určuje jazyk). Je to text, takže se sám řadí abecedně, ne od ledna. <code>Je víkend</code> vrátí TRUE pro sobotu (6) a neděli (7).</p>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Funkce Time Intelligence (<code>DATESYTD</code>, <code>SAMEPERIODLASTYEAR</code> …) nevracejí jednu hodnotu, ale tabulku dat. Patří proto do <code>CALCULATE</code> a probereme je v <a href="kapitola_07_cas.html">kapitole 7</a>.</div></div>
+    </div>
+
+    <!-- 1.11 -->
+    <div class="section" id="sec-operatory" data-toc="Operátory">
+      <div class="section-header"><div class="section-num">1.11</div><h2>Operátory v DAX</h2></div>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Typ</th><th>Operátory</th><th>Příklad</th></tr></thead>
+        <tbody>
+          <tr><td>Aritmetické</td><td><code>+  -  *  /  ^</code></td><td><code>5 + 2 * 3</code> → 11</td></tr>
+          <tr><td>Porovnávací</td><td><code>=  ==  &lt;&gt;  &gt;  &lt;  &gt;=  &lt;=</code></td><td><code>[Region] = "USA"</code> → TRUE / FALSE</td></tr>
+          <tr><td>Spojení textu</td><td><code>&amp;</code></td><td><code>"Rok " &amp; 2024</code> → "Rok 2024"</td></tr>
+          <tr><td>Logické</td><td><code>&amp;&amp;  ||  NOT</code></td><td><code>[Qty] &gt; 0 &amp;&amp; [Price] &gt; 0</code></td></tr>
+          <tr><td>Seznam hodnot</td><td><code>IN</code></td><td><code>[Color] IN { "Red", "Blue" }</code></td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Priorita: co se počítá dřív</h3>
+      <p>Když výraz obsahuje více operátorů, vyhodnocují se v tomto pořadí:</p>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong><code>^</code></strong>mocnina</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong><code>–</code></strong>znaménko (například –1)</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong><code>*  /</code></strong>násobení a dělení</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong><code>+  –</code></strong>sčítání a odčítání</div></div>
+      <div class="step"><div class="step-num">5</div><div class="step-content"><strong><code>&amp;</code></strong>spojení textu</div></div>
+      <div class="step"><div class="step-num">6</div><div class="step-content"><strong><code>=  &lt;  &gt;  IN</code></strong>porovnání</div></div>
+      <div class="step"><div class="step-num">7</div><div class="step-content"><strong><code>NOT</code></strong>negace</div></div>
+
+      <p>Pořadí změníte závorkami: <code>5 + 2 * 3</code> je 11, ale <code>(5 + 2) * 3</code> je 21.</p>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Text a číslo spolu neporovnáte: <code>"1" &gt; 0</code> skončí chybou. Porovnání textu nerozlišuje velikost písmen, takže <code>"a" = "A"</code> vrátí TRUE.</div></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Velikost písmen nerozlišují ani <strong>názvy</strong> tabulek, sloupců, měr a funkcí. Zápis <code>sum ( sales[quantity] )</code> je pro DAX totéž co <code>SUM ( Sales[Quantity] )</code>. Kvůli čitelnosti ale pište názvy přesně tak, jak jsou v modelu, a funkce velkými písmeny.</div></div>
+    </div>
+
+    <!-- 1.12 -->
+    <div class="section" id="sec-logicke" data-toc="Logické funkce a IN">
+      <div class="section-header"><div class="section-num">1.12</div><h2>Logické funkce a operátor IN</h2></div>
+      <p>Logické funkce pracují s booleovskou logikou: výsledkem podmínky je TRUE, nebo FALSE.</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Funkce</th><th>Co dělá</th></tr></thead>
+        <tbody>
+          <tr><td><code>AND</code></td><td>platí obě podmínky, přijímá právě dva argumenty</td></tr>
+          <tr><td><code>OR</code></td><td>platí aspoň jedna ze dvou podmínek</td></tr>
+          <tr><td><code>NOT</code></td><td>obrátí TRUE na FALSE a naopak</td></tr>
+          <tr><td><code>IF</code></td><td>podle podmínky vrátí jednu ze dvou hodnot (víc v 1.13)</td></tr>
+          <tr><td><code>IFERROR</code></td><td>když výraz skončí chybou, vrátí náhradní hodnotu (víc v 1.15)</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Totéž pomocí operátorů</h3>
+      <p>Funkce <code>AND</code>, <code>OR</code> a <code>NOT</code> mají své protějšky mezi logickými operátory z předchozí sekce:</p>
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Funkce</th><th>Operátor</th></tr></thead>
+        <tbody>
+          <tr><td><code>AND ( AND ( A, B ), C )</code></td><td><code>A &amp;&amp; B &amp;&amp; C</code></td></tr>
+          <tr><td><code>OR ( A, B )</code></td><td><code>A || B</code></td></tr>
+          <tr><td><code>NOT ( A )</code></td><td><code>NOT A</code></td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div>Operátory <code>&amp;&amp;</code> a <code>||</code> se čtou snáz a nejsou omezené na dva argumenty jako funkce <code>AND</code> a <code>OR</code>. Tři podmínky přes funkci musíte do sebe vnořit, přes operátor je jen napíšete za sebe.</div></div>
+
+      <h3 id="sec-in">Operátor IN</h3>
+      <p>Operátor <code>IN</code> ověří, jestli je výsledek výrazu v seznamu vypsaných hodnot. Řetěz porovnání spojených operátorem <code>||</code> tak zkrátíte na jediný řádek. Oba sloupce přiřadí barvám „podzimní“ nebo „jarní“ typ:</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Řetěz ||</button>
+          <button class="tab-btn" type="button">✅ Operátor IN</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+Color Season =
+IF (
+    'Product'[Color] = "Black"
+        || 'Product'[Color] = "Brown"
+        || 'Product'[Color] = "Grey",
+    "Autumn Color",
+    "Spring Color"
+)
+</pre></div>
+          <p>Každá další barva znamená další porovnání se stejným sloupcem.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block good"><pre>
+Color Season =
+IF (
+    'Product'[Color] IN { "Black", "Brown", "Grey" },
+    "Autumn Color",
+    "Spring Color"
+)
+</pre></div>
+          <p>Další barvu jen připíšete do seznamu.</p>
+        </div>
+      </div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Seznam ve složených závorkách</strong>Zápis <code>{ … }</code> je tabulkový konstruktor. Vytvoří tabulku s jedním sloupcem vypsaných hodnot.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Místo řetězu ||</strong><code>A = 1 || A = 2 || A = 3</code> zkrátíte na <code>A IN { 1, 2, 3 }</code>.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Negace přes NOT</strong>Hodnoty mimo seznam najdete zápisem <code>NOT ( 'Product'[Color] IN { … } )</code>.</div></div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div>Výsledek obou zápisů je stejný, zápis s <code>IN</code> je ale kratší a čitelnější.</div></div>
+    </div>
+
+    <!-- 1.13 -->
+    <div class="section" id="sec-if" data-toc="Podmíněné funkce">
+      <div class="section-header"><div class="section-num">1.13</div><h2>Podmíněné funkce: IF a SWITCH</h2></div>
+      <p class="lead">Podmíněné funkce vrátí různý výsledek podle toho, jestli podmínka platí. Píšou se stejně v počítaném sloupci i v míře (rozdíl mezi nimi vysvětluje <a href="kapitola_03_sloupce_miry.html">kapitola 3</a>).</p>
+      <p>Funkce <code>IF</code> má tři argumenty:</p>
+      <div class="code-block" data-title="syntaxe"><pre>
+IF ( podmínka, výsledek pro TRUE, výsledek pro FALSE )
+</pre></div>
+
+      <p>Počítaný sloupec v tabulce Product rozdělí výrobky na drahé a levné podle jednotkové ceny:</p>
+      <div class="code-block" data-title="počítaný sloupec"><pre>
+Price Level =
+IF ( 'Product'[Unit Price] &gt; 100, "EXPENSIVE", "CHEAP" )
+</pre></div>
+
+      <p>Podmínku z více částí spojíte operátory <code>&amp;&amp;</code> a <code>||</code>, řetěz porovnání se stejným sloupcem zkrátíte operátorem <code>IN</code> (viz <a href="#sec-logicke">1.12</a>).</p>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>V některých prostředích s českým místním nastavením (například Power Pivot v české verzi Excelu) se argumenty oddělují středníkem: <code>IF ( podmínka; "A"; "B" )</code>. Princip je stejný, liší se jen oddělovač.</div></div>
+
+      <h3 id="sec-switch">SWITCH místo vnořených IF</h3>
+      <p>Když potřebujete víc než dvě větve, svádí to k vnořování <code>IF</code> do sebe. Přehlednější je funkce <code>SWITCH</code>. Porovná výraz postupně s vypsanými hodnotami a vrátí výsledek u první shody. Poslední argument bez páru je hodnota „jinak“.</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">✅ SWITCH</button>
+          <button class="tab-btn" type="button">❌ Vnořené IF</button>
+          <button class="tab-btn" type="button">Další příklad</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block good"><pre>
+SizeDescription =
+SWITCH (
+    'Product'[Size],
+    "S", "Small",
+    "M", "Medium",
+    "L", "Large",
+    "XL", "Extra Large",
+    "Other"
+)
+</pre></div>
+          <p>Každý pár „hodnota, výsledek“ je na vlastním řádku. Nová velikost znamená přidat jeden řádek.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block bad"><pre>
+SizeDescription =
+IF (
+    'Product'[Size] = "S",
+    "Small",
+    IF (
+        'Product'[Size] = "M",
+        "Medium",
+        IF (
+            'Product'[Size] = "L",
+            "Large",
+            IF ( 'Product'[Size] = "XL", "Extra Large", "Other" )
+        )
+    )
+)
+</pre></div>
+          <p>Výsledek je stejný, ale každá další větev přidá úroveň vnoření a závorku na konci. Takový kód se hůř čte i udržuje.</p>
+        </div>
+        <div class="tab-panel">
+          <p>Stejně se dají seskupit barvy. Pink, White a Red dostanou stejný výsledek, ostatní barvy hodnotu „Unknown“:</p>
+          <div class="code-block"><pre>
+Color Type =
+SWITCH (
+    'Product'[Color],
+    "Black", "Autumn",
+    "Pink", "Spring",
+    "White", "Spring",
+    "Red", "Spring",
+    "Unknown"
+)
+</pre></div>
+        </div>
+      </div>
+
+      <h3 id="sec-switch-true">SWITCH ( TRUE (), … ) jako CASE WHEN <span class="badge-adv">Pokročilé</span></h3>
+      <p>Obyčejný <code>SWITCH</code> umí jen porovnat jednu hodnotu na shodu. Když potřebujete obecné podmínky (větší, menší, kombinace sloupců), dejte jako první argument <code>TRUE ()</code>. Funguje to pak jako <code>CASE WHEN</code> v SQL.</p>
+
+      <div class="code-block"><pre>
+DiscountPct =
+SWITCH (
+    TRUE (),
+    'Product'[Size] = "S", 0.5,
+    AND ( 'Product'[Size] = "L", 'Product'[Price] &lt; 100 ), 0.2,
+    'Product'[Size] = "L", 0.35,
+    0
+)
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>TRUE () jako výraz</strong>SWITCH hledá první podmínku, jejíž výsledek se rovná TRUE, a vrátí hodnotu, která k ní patří.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Záleží na pořadí</strong>Podmínky se vyhodnocují postupně shora dolů. Jakmile jedna platí, další se už nezkoušejí.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Poslední argument</strong>Hodnota, když neplatí žádná podmínka.</div></div>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Size</th><th class="n">Price</th><th class="n">DiscountPct</th><th>Která podmínka platí první</th></tr></thead>
+        <tbody>
+          <tr><td>S</td><td class="n">120</td><td class="n">0.5</td><td>Size = "S"</td></tr>
+          <tr><td>L</td><td class="n">80</td><td class="n">0.2</td><td>L a cena &lt; 100</td></tr>
+          <tr><td>L</td><td class="n">150</td><td class="n">0.35</td><td>Size = "L"</td></tr>
+          <tr><td>M</td><td class="n">80</td><td class="n">0</td><td>žádná, vrátí se hodnota „jinak“</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Kdyby podmínka <code>'Product'[Size] = "L"</code> stála před <code>AND ( … )</code>, platila by pro všechny velikosti L a sleva 0.2 by se nikdy nepoužila. Konkrétnější podmínky proto patří nahoru.</div></div>
+
+      <p>Stejný vzor funguje i v mírách a výpočtech vizuálu: výpočet <code>MoM Color</code> v <a href="kapitola_03_sloupce_miry.html#sec-vizual">kapitole 3.8</a> přes <code>SWITCH ( TRUE (), … )</code> vybírá barvu podle toho, jestli tržba proti předchozímu měsíci stoupla, nebo klesla.</p>
+    </div>
+
+    <!-- 1.14 -->
+    <div class="section" id="sec-blank" data-toc="BLANK">
+      <div class="section-header"><div class="section-num">1.14</div><h2>BLANK – prázdná hodnota <span class="badge-adv">Pokročilé</span></h2></div>
+      <p><code>BLANK</code> je zvláštní hodnota pro „nic tu není“. Není to nula ani prázdný text a ve výpočtech se chová jinak než prázdná buňka v Excelu:</p>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Výraz</th><th>DAX</th><th>Excel</th></tr></thead>
+        <tbody>
+          <tr><td><code>BLANK () + 5</code></td><td>5</td><td>5</td></tr>
+          <tr><td><code>BLANK () * 5</code></td><td>BLANK</td><td>0</td></tr>
+          <tr><td><code>BLANK () + BLANK ()</code></td><td>BLANK</td><td>0</td></tr>
+          <tr><td><code>5 / BLANK ()</code></td><td>nekonečno</td><td>chyba</td></tr>
+          <tr><td><code>BLANK () / BLANK ()</code></td><td>BLANK</td><td>chyba</td></tr>
+          <tr><td><code>TRUE &amp;&amp; BLANK ()</code></td><td>FALSE</td><td>TRUE</td></tr>
+          <tr><td><code>BLANK () = 0</code></td><td>TRUE</td><td>TRUE</td></tr>
+          <tr><td><code>BLANK () == 0</code></td><td>FALSE</td><td>–</td></tr>
+        </tbody>
+      </table></div>
+      <p class="table-caption">Sloupec Excel ukazuje, jak se chová prázdná buňka ve stejném vzorci.</p>
+
+      <h3>Jak s BLANK pracovat</h3>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong><code>ISBLANK ( výraz )</code></strong>Otestuje, jestli je hodnota prázdná. Na rozdíl od <code>= 0</code> nevrátí TRUE pro nulu.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong><code>COALESCE ( výraz, 0 )</code></strong>Vrátí první neprázdnou hodnotu, takže BLANK nahradí nulou.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Vizuál skryje prázdné řádky</strong>Řádky, ve kterých všechny míry vrátí BLANK, se ve vizuálu nezobrazí.</div></div>
+
+      <div class="code-block"><pre>
+-- Vrátí 0 tam, kde míra nemá data
+Sales Amount 0 =
+COALESCE ( [Sales Amount], 0 )
+</pre></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Míra, která místo BLANK vrací 0, zobrazí ve vizuálu <strong>všechny</strong> kombinace řádků, i ty bez dat. Tabulka se tím zbytečně natáhne a sestava zpomalí. Nulu proto vracejte jen tam, kde ji opravdu potřebujete vidět.</div></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>BLANK není nula ani prázdný text, při porovnání pomocí <code>=</code> se jim ale rovná. Přesné porovnání bez převodu dělá <code>==</code>.</div></div>
+    </div>
+
+    <!-- 1.15 -->
+    <div class="section" id="sec-chyby" data-toc="Chyby a DIVIDE">
+      <div class="section-header"><div class="section-num">1.15</div><h2>Chyby ve výpočtech a DIVIDE <span class="badge-adv">Pokročilé</span></h2></div>
+      <p>Výpočet nemusí vrátit použitelný výsledek ze tří důvodů:</p>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Chyby konverzí</strong>Text, který nejde převést na číslo nebo datum, například <code>"A" + 1</code> z <a href="#sec-konverze">implicitní konverze</a>.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Aritmetické operace</strong>Dělení nulou, odmocnina ze záporného čísla.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Prázdné nebo chybějící hodnoty</strong>BLANK ve výpočtu. Při sčítání se chová jako 0, při násobení a dělení ale vrací BLANK nebo nekonečno (viz tabulka v <a href="#sec-blank">předchozí sekci</a>).</div></div>
+
+      <p>Vezměme počítaný sloupec, který dělí celkovou částku množstvím:</p>
+      <div class="code-block"><pre>
+Sales[Total] / Sales[Quantity]
+</pre></div>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Když je <code>Sales[Quantity]</code> …</th><th>Výsledek</th></tr></thead>
+        <tbody>
+          <tr><td>0 nebo BLANK</td><td>nekonečno (pokud je i čitatel 0, vyjde NaN – „není číslo“)</td></tr>
+          <tr><td>řetězec, který nejde převést na číslo</td><td>chyba</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Ošetření: IFERROR</h3>
+      <p><code>IFERROR</code> vyhodnotí výraz, a když skončí chybou, vrátí místo ní náhradní hodnotu:</p>
+      <div class="code-block"><pre>
+IFERROR (
+    Sales[GrossMargin] / Sales[SalesAmount],
+    BLANK ()
+)
+</pre></div>
+      <p>Pokud chybu nechcete nahradit, ale jen zjistit, použijte <code>ISERROR</code>. Vrátí TRUE nebo FALSE podle toho, jestli je ve výpočtu chyba:</p>
+      <div class="code-block"><pre>
+ISERROR ( Sales[GrossMargin] / Sales[SalesAmount] )
+</pre></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Dělení nulou v DAX chybu nevyvolá, vrátí nekonečno nebo NaN. <code>IFERROR</code> a <code>ISERROR</code> ho proto nezachytí, zachytí jen opravdové chyby, například nepovedený převod textu. Na dělení použijte <code>DIVIDE</code>.</div></div>
+
+      <h3 id="sec-divide">DIVIDE místo IF</h3>
+      <p>Nulový jmenovatel můžete hlídat ručně podmínkou <code>IF</code>. Funkce <code>DIVIDE</code> tu kontrolu udělá sama a zápis je kratší.</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">IF: kontrola ručně</button>
+          <button class="tab-btn" type="button">✅ DIVIDE: kontrola sama</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+IF (
+    Sales[Amount] &lt;&gt; 0,
+    Sales[GrossMargin] / Sales[Amount],
+    0
+)
+</pre></div>
+          <p>Protože <code>BLANK = 0</code> vrací TRUE, podmínka <code>&lt;&gt; 0</code> odfiltruje i prázdný jmenovatel.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block good"><pre>
+DIVIDE (
+    Sales[GrossMargin],
+    Sales[Amount]
+)
+</pre></div>
+          <p>Při nulovém nebo prázdném jmenovateli vrátí BLANK.</p>
+        </div>
+      </div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Obě varianty nejsou úplně stejné. <code>IF</code> výše vrací při nulovém jmenovateli <strong>0</strong>, <code>DIVIDE</code> vrací <strong>BLANK</strong>. Nulu dá <code>DIVIDE</code> až se třetím argumentem: <code>DIVIDE ( a, b, 0 )</code>. BLANK je v mírách obvykle lepší volba, protože vizuál prázdné řádky skryje (viz <a href="#sec-blank">BLANK</a>).</div></div>
+
+      <p>Stejně bezpečně zapíšete i míry, které dělí jednu míru druhou, třeba průměrný prodej na zákazníka (počty zákazníků a transakcí ukazuje <a href="kapitola_03_sloupce_miry.html">kapitola 3</a>):</p>
+      <div class="code-block"><pre>
+Sales by Customer =
+DIVIDE ( [Sales Amount], [# Customers] )
+</pre></div>
+    </div>
+
+    <!-- Ověření -->
+    <div class="section" id="sec-overeni" data-toc="Ověřte si">
+      <div class="section-header"><div class="section-num">✔</div><h2>Ověřte si</h2></div>
+
+      <div class="quiz">
+        <div class="quiz-q">1. V SQL spojujete prodeje s produkty přes <code>JOIN</code>. Proč ho v míře DAX nepíšete?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Spojení tabulek zajišťuje <strong>relace v modelu</strong>. Je definovaná jednou a filtr z dimenze po ní dorazí do faktové tabulky v každé míře a v každém vizuálu.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">2. Co vrátí výrazy <code>"5" + "4"</code> a <code>5 &amp; 4</code>?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">První vrátí číslo <strong>9</strong>, protože <code>+</code> převede texty na čísla. Druhý vrátí text <strong>"54"</strong>, protože <code>&amp;</code> převede čísla na text.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">3. Kolega přepsal excelový vzorec na <code>CONCATENATE ( [Jméno], " ", [Příjmení] )</code> a dostal chybu. Proč a jak to opravit?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><code>CONCATENATE</code> v DAX přijme jen dva argumenty. Použijte operátor: <code>[Jméno] &amp; " " &amp; [Příjmení]</code>.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">4. Jaké datum a čas představuje hodnota 45292,5?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><strong>1. 1. 2024 ve 12:00.</strong> Celá část 45292 je 1. 1. 2024, desetinná část 0,5 je polovina dne.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">5. Přepište <code>'Product'[Color] = "Red" || 'Product'[Color] = "Blue" || 'Product'[Color] = "Green"</code> kratším zápisem.</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><code>'Product'[Color] IN { "Red", "Blue", "Green" }</code></div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">6. Jakou slevu vrátí <code>DiscountPct</code> z 1.13 pro výrobek velikosti L s cenou 99?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><strong>0.2.</strong> První podmínka (S) neplatí, druhá (L a cena pod 100) ano, takže se dál nepokračuje.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">7. Co vrátí <code>BLANK () = 0</code> a <code>BLANK () == 0</code>?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">První vrátí <strong>TRUE</strong>, protože <code>=</code> převede BLANK na nulu. Druhý vrátí <strong>FALSE</strong>, protože <code>==</code> porovnává bez převodu.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">8. Co vrátí <code>DIVIDE ( 10, 0 )</code> a co <code>DIVIDE ( 10, 0, 0 )</code>? A proč je v míře obvykle lepší ta první varianta?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">První vrátí <strong>BLANK</strong>, druhý <strong>0</strong> (hodnotu ze třetího argumentu). Vizuál skrývá jen řádky, kde jsou všechny míry prázdné. Míra vracející 0 nechá zobrazit všechny kombinace, i ty bez dat, a sestavu zpomalí.</div>
+      </div>
+    </div>
+
+    <div class="collapsible">
+      <div class="collapsible-header">Kam dál – doporučené zdroje</div>
+      <div class="collapsible-body">
+        <ul>
+          <li><a href="https://learn.microsoft.com/dax/dax-overview" target="_blank" rel="noopener">Přehled jazyka DAX</a> (Microsoft Learn): základní pojmy, datové typy a kontext</li>
+          <li><a href="https://learn.microsoft.com/dax/dax-syntax-reference" target="_blank" rel="noopener">Syntaxe DAX</a> (Microsoft Learn): pravidla pro názvy tabulek, sloupců a měr</li>
+          <li><a href="https://learn.microsoft.com/dax/dax-operator-reference" target="_blank" rel="noopener">Operátory DAX</a> (Microsoft Learn): přehled operátorů a jejich priority</li>
+          <li><a href="https://dax.guide/format/" target="_blank" rel="noopener">FORMAT</a> na dax.guide: přehled formátovacích řetězců</li>
+          <li><a href="https://learn.microsoft.com/dax/concatenatex-function-dax" target="_blank" rel="noopener">CONCATENATEX</a> (Microsoft Learn)</li>
+          <li><a href="https://learn.microsoft.com/dax/switch-function-dax" target="_blank" rel="noopener">SWITCH</a> (Microsoft Learn)</li>
+          <li><a href="https://dax.guide/blank/" target="_blank" rel="noopener">BLANK</a> a <a href="https://dax.guide/coalesce/" target="_blank" rel="noopener">COALESCE</a> na dax.guide</li>
+          <li><a href="https://learn.microsoft.com/dax/best-practices/dax-divide-function-operator" target="_blank" rel="noopener">DIVIDE, nebo operátor dělení?</a> (Microsoft Learn, doporučené postupy DAX)</li>
+          <li><a href="https://www.sqlbi.com" target="_blank" rel="noopener">sqlbi.com</a>: články a vzory od autorů knihy The Definitive Guide to DAX</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout success"><div class="callout-icon">✅</div><div><strong>Procvičte si:</strong> <a href="cviceni_02_dax_zaklady.html">Cvičení 2: Základy DAX</a> nad databází AdventureWorks DW 2019.</div></div>
+
+    <div class="summary">
+      <h3>Shrnutí</h3>
+      <ul>
+        <li>DAX je funkční jazyk pro datové modely v Power BI, Analysis Services a Power Pivotu. Pracuje se sloupci a tabulkami, ne s buňkami.</li>
+        <li>Na rozdíl od SQL nepíšete <code>JOIN</code>: tabulky spojují relace v modelu. Power Pivot v Excelu používá stejný DAX, ale neumí novější funkce Power BI.</li>
+        <li>Výpočet je vnořené volání funkcí. Formátujte ho, každý argument na vlastní řádek, a komentujte pomocí <code>--</code>, <code>//</code> nebo <code>/* */</code>. Názvy ani funkce nerozlišují velikost písmen.</li>
+        <li>Datový typ mění uložená data, formát jen jejich zobrazení.</li>
+        <li>Typ výsledku určuje operátor: <code>+</code> počítá s čísly, <code>&amp;</code> spojuje text. Výslovně převádí <code>VALUE</code>, <code>INT</code>, <code>CONVERT</code> a <code>FORMAT</code>, který ale vrací text.</li>
+        <li><code>CONCATENATE</code> spojí jen dva texty, pro víc použijte <code>&amp;</code>, pro celý sloupec <code>CONCATENATEX</code>.</li>
+        <li>Datum a čas je desetinné číslo. Funkce jako <code>YEAR</code> nebo <code>WEEKDAY</code> se hodí do sloupců datumové tabulky.</li>
+        <li>Operátory <code>&amp;&amp;</code> a <code>||</code> spojí libovolný počet podmínek, funkce <code>AND</code> a <code>OR</code> jen dvě. <code>IN { … }</code> nahradí řetěz porovnání.</li>
+        <li><code>SWITCH</code> nahradí vnořené IF. <code>SWITCH ( TRUE (), … )</code> funguje jako CASE WHEN a záleží v něm na pořadí podmínek.</li>
+        <li>BLANK není nula. Při <code>=</code> se nule rovná, při <code>==</code> ne. Ošetříte ho funkcemi <code>ISBLANK</code> a <code>COALESCE</code>.</li>
+        <li>Dělení nulou chybu nevyvolá, vrátí nekonečno. Na dělení používejte <code>DIVIDE</code>, <code>IFERROR</code> nechte na opravdové chyby.</li>
+      </ul>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

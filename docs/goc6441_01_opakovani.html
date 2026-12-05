@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Opakování klíčových konceptů — GOC6441</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu kapitol, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">GOC6441 · Téma 1 / 7</div>
+      <h1>Opakování klíčových konceptů</h1>
+      <div class="hero-subtitle">Rychlé opakování pro pokročilé uživatele DAX: relace, počítané sloupce, míry a tabulky, výpočty vizuálu, kontexty a nejčastější úskalí.</div>
+      <div class="hero-meta"><span>⏱ cca 45–60 minut</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>Po této kapitole budete umět</h3>
+      <ul>
+        <li>vysvětlit, jak relace a jejich směr ovlivňují filtrování v DAX,</li>
+        <li>rozhodnout mezi počítaným sloupcem, mírou a počítanou tabulkou,</li>
+        <li>připomenout si, k čemu slouží výpočty vizuálu,</li>
+        <li>rozlišit kontext řádku a kontext filtru a poznat, kdy nastává přechod kontextu,</li>
+        <li>poznat a opravit časté chyby z kurzu GOC644.</li>
+      </ul>
+    </div>
+
+    <p class="lead">Tato kapitola je opakování. U každého tématu najdete odkaz do kurzu GOC644, kde je látka vysvětlená podrobně i s dalšími příklady.</p>
+
+    <!-- 1.1 -->
+    <div class="section" id="sec-relace" data-toc="Relace a filtrování">
+      <div class="section-header"><div class="section-num">1.1</div><h2>Relace a jejich vliv na filtrování</h2></div>
+      <p>V Power BI jsou relace základem automatického filtrování v DAX. Když je relace aktivní, filtr se automaticky šíří ze strany 1 na stranu N (více). Tento mechanismus ovlivňuje chování funkcí <code>RELATED</code> a <code>FILTER</code>.</p>
+
+      <h3>Jednosměrné a oboustranné relace</h3>
+      <p>Ve výchozím nastavení jsou relace jednosměrné (1 → N). Výsledkem je, že:</p>
+      <ul>
+        <li><strong>Filtr ze strany 1 se šíří na stranu N:</strong> když vyberete konkrétní produkt, automaticky se vyfiltrují tržby v tabulce <code>FactInternetSales</code>.</li>
+        <li><strong>Opačný směr vyžaduje zvláštní řešení:</strong> filtrování ze strany N na stranu 1 zajistí oboustranná relace, <code>CROSSFILTER</code> uvnitř <code>CALCULATE</code>, nebo <code>TREATAS ( VALUES ( Fact[Key] ), Dim[Key] )</code>. Pozor: <code>ALL</code> filtry <em>odstraňuje</em>, k šíření filtru opačným směrem neslouží.</li>
+      </ul>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Oboustranné relace používejte zřídka: mohou zhoršit výkon a vnést do modelu nejednoznačnost. Typický oprávněný případ je vazba M:N přes přemosťovací tabulku. I tam je často lepší oboustranný filtr zapnout jen v jedné míře funkcí <code>CROSSFILTER</code>, místo trvalého nastavení na relaci.</div></div>
+
+      <h3>Praktický příklad: RELATED a relace</h3>
+      <div class="code-block"><pre>-- RELATED v kontextu řádku vrátí hodnotu z nadřazené tabulky (strana 1)
+Tržba nad standardní cenou =
+SUMX (
+    FactInternetSales,
+    FactInternetSales[SalesAmount]
+        - FactInternetSales[OrderQuantity] * RELATED ( DimProduct[StandardCost] )
+)
+
+-- RELATED jde přes aktivní relaci.
+-- Když relace mezi tabulkami neexistuje, vzorec skončí chybou (ne BLANK).
+-- BLANK vrátí jen tehdy, když relace existuje, ale k řádku
+-- chybí odpovídající záznam v nadřazené tabulce.
+-- Pozor: RELATED ( DimProduct[EnglishProductName] ) vrací text, číslem ho nevynásobíte.</pre></div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Praktické cvičení: relace</div>
+        <div class="collapsible-body">
+          <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Otevřete svůj model nebo AdventureWorks DW 2019</strong>Ověřte, že existují relace mezi <code>FactInternetSales</code> a tabulkami <code>DimProduct</code>, <code>DimDate</code> a <code>DimCustomer</code>.</div></div>
+          <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Vytvořte míru a počítaný sloupec</strong>Míra: <code>Tržba prodejců = SUM ( FactResellerSales[SalesAmount] )</code>. Do tabulky <code>FactResellerSales</code> přidejte počítaný sloupec <code>Země prodeje = RELATED ( DimSalesTerritory[SalesTerritoryCountry] )</code>.</div></div>
+          <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Pozorujte filtrování</strong>Dejte do tabulkového vizuálu sloupec <em>Země prodeje</em> a míru <em>Tržba prodejců</em>. Pak zkuste stejný výraz s <code>RELATED</code> zapsat jako míru: skončí chybou, protože míra nemá kontext řádku.</div></div>
+        </div>
+      </div>
+
+      <div class="callout info"><div class="callout-icon">📖</div><div>Podrobně v GOC644: směr filtru a oboustranné relace (viz GOC644, kapitola <a href="kapitola_02_model.html#sec-obousmerne">2.6</a>), relace M:N (<a href="kapitola_02_model.html#sec-mn">2.7</a>), <code>RELATED</code> a <code>RELATEDTABLE</code> (<a href="kapitola_05_calculate.html#sec-relacni">5.5</a>), <code>CROSSFILTER</code> (<a href="kapitola_05_calculate.html#sec-relace">5.14</a>) a <code>TREATAS</code> (<a href="kapitola_05_calculate.html#sec-treatas">5.15</a>).</div></div>
+    </div>
+
+    <!-- 1.2 -->
+    <div class="section" id="sec-typy" data-toc="Sloupec, míra, tabulka">
+      <div class="section-header"><div class="section-num">1.2</div><h2>Počítaný sloupec, míra a počítaná tabulka</h2></div>
+      <p>Tři způsoby, jak v Power BI vytvořit vypočtené hodnoty, se liší kontextem vyhodnocení, nároky na paměť a využitím.</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Typ</th><th>Kontext</th><th>Kdy použít</th><th>Paměť a výkon</th><th>Příklad</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Počítaný sloupec</strong></td><td>Kontext řádku</td><td>Hodnoty, které se mění po řádcích; kategorie pro průřezy a osy</td><td>Zabírá paměť (uloží se do modelu při aktualizaci)</td><td><code>Profit = Sales[SalesAmount] - Sales[TotalProductCost]</code></td></tr>
+          <tr><td><strong>Míra</strong></td><td>Kontext filtru</td><td>Agregace; dynamické výpočty, které reagují na filtry</td><td>Paměť nezabírá (počítá se při dotazu)</td><td><code>Total Sales = SUM ( Sales[SalesAmount] )</code></td></tr>
+          <tr><td><strong>Počítaná tabulka</strong></td><td>Bez filtrů ze sestavy (počítá se při aktualizaci)</td><td>Kalendář, pomocné a souhrnné tabulky</td><td>Zabírá paměť (tabulka se uloží)</td><td><code>Top Products = TOPN ( 10, … )</code></td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Klíčová pravidla</h3>
+      <ul>
+        <li><strong>Počítaný sloupec</strong> se vyhodnocuje v <em>kontextu řádku</em>: každý řádek se zpracuje zvlášť. Paměť roste s počtem řádků.</li>
+        <li><strong>Míra</strong> se vyhodnocuje v <em>kontextu filtru</em>: reaguje na filtry ve vizuálu a v sestavě. Počítá se až při dotazu.</li>
+        <li><strong>Počítaná tabulka</strong> se uloží do modelu jako importovaná tabulka. Je statická: přepočítá se jen při aktualizaci dat a na průřezy nereaguje. Hodí se jako pomocná tabulka, ale stojí paměť.</li>
+      </ul>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Pozor na počítané sloupce ve velkých tabulkách.</strong> Každý řádek nese hodnotu navíc, takže model roste s počtem řádků a hlavně s počtem různých hodnot ve sloupci (kardinalitou). Sloupec s <code>CALCULATE</code> navíc spouští přechod kontextu pro každý řádek, což výrazně prodlouží aktualizaci. Na faktové tabulce s 10 miliony řádků je to znát.</div></div>
+
+      <div class="callout info"><div class="callout-icon">📖</div><div>Podrobně v GOC644: počítaný sloupec vs. míra (viz GOC644, kapitola <a href="kapitola_03_sloupce_miry.html#sec-sloupec-mira">3.1</a>), kdy se co počítá (<a href="kapitola_03_sloupce_miry.html#sec-kdy">3.5</a>), počítané tabulky (<a href="kapitola_03_sloupce_miry.html#sec-tabulky">3.7</a>) a vliv kardinality na velikost modelu (<a href="kapitola_08_optimalizace.html#sec-vertipaq-engine">8.4</a>).</div></div>
+    </div>
+
+    <!-- 1.3 -->
+    <div class="section" id="sec-vizual" data-toc="Výpočty vizuálu">
+      <div class="section-header"><div class="section-num">1.3</div><h2>Výpočty vizuálu: připomenutí</h2></div>
+      <p>Výpočty vizuálu (<em>visual calculations</em>) se objevily v únoru 2024 jako funkce ve verzi preview, od května 2026 jsou obecně dostupné. Umožňují počítat přímo ve vizuálu, nezávisle na datovém modelu.</p>
+
+      <h3>Klíčové vlastnosti</h3>
+      <ul>
+        <li>Počítají se <strong>ve vizuálu</strong>, ne v datovém modelu: nic se neukládá a protože pracují s už agregovanými daty, bývají rychlé.</li>
+        <li>Vidí jen data zobrazená ve vizuálu. Počítají nad nimi bez kontextu filtru a bez relací modelu.</li>
+        <li>Znají strukturu vizuálu: řádky a sloupce (osy <code>ROWS</code> a <code>COLUMNS</code>), předchozí a další řádek, nadřazenou úroveň.</li>
+        <li>Mají šablony pro procenta, pořadí, průběžné součty a klouzavé průměry.</li>
+      </ul>
+
+      <div class="code-block" data-title="výpočet vizuálu: průběžný součet"><pre>-- Průběžný součet ve výpočtu vizuálu:
+Running Total = RUNNINGSUM ( [Total Sales] )
+
+-- Totéž přes WINDOW (explicitní varianta, když potřebujete jiný rozsah řádků):
+Running Total = SUMX ( WINDOW ( 1, ABS, 0, REL, ROWS ), [Total Sales] )</pre></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div><strong>ISINSCOPE není průběžný součet.</strong> <code>ISINSCOPE ( DimDate[MonthYear] )</code> jen zjistí, zda vizuál v dané buňce seskupuje podle měsíce. Hodí se pro podmíněné zobrazení, např. <code>IF ( ISINSCOPE ( DimDate[MonthYear] ), [Total Sales] )</code> ukáže hodnotu jen na úrovni měsíců. Průběžný součet vyžaduje <code>RUNNINGSUM</code> nebo <code>WINDOW</code>.</div></div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div>Výpočty vizuálu jsou ideální tam, kde potřebujete pořadí, procento ze součtu řady nebo průběžné hodnoty jen v jednom vizuálu, bez nových měr a sloupců v modelu.</div></div>
+
+      <div class="callout info"><div class="callout-icon">📖</div><div>Podrobně v GOC644: výpočty vizuálu, okenní funkce a podmíněné formátování (viz GOC644, kapitola <a href="kapitola_03_sloupce_miry.html#sec-vizual">3.8</a>), funkce <code>ISINSCOPE</code> (<a href="kapitola_06_hierarchie.html#sec-isfiltered">6.2</a>).</div></div>
+    </div>
+
+    <!-- 1.4 -->
+    <div class="section" id="sec-kontexty" data-toc="Kontext řádku a filtru">
+      <div class="section-header"><div class="section-num">1.4</div><h2>Kontext řádku vs. kontext filtru</h2></div>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Kontext řádku</h4>
+          <div class="sub">„aktuální řádek“ při procházení tabulky</div>
+          <ul>
+            <li>Vzniká, když DAX prochází řádky tabulky jeden po druhém: v počítaných sloupcích a v iterátorech (<code>SUMX</code>, <code>FILTER</code>, <code>ADDCOLUMNS</code> …).</li>
+            <li>Máte přístup k hodnotám sloupců aktuálního řádku.</li>
+            <li><code>RELATED</code> přes relaci dosáhne do nadřazené tabulky.</li>
+            <li>Sám nefiltruje: <code>SUM</code> uvnitř iterátoru počítá v aktuálním kontextu filtru. Přechod kontextu nastane jen při volání <em>míry</em> nebo explicitního <code>CALCULATE</code> uvnitř iterátoru.</li>
+          </ul>
+        </div>
+        <div class="compare-card">
+          <h4>Kontext filtru</h4>
+          <div class="sub">„prostředí“ kolem míry</div>
+          <ul>
+            <li>Tvoří ho filtry z vizuálu, průřezů a panelu filtrů.</li>
+            <li>Určuje, které řádky míra vidí.</li>
+            <li><code>CALCULATE</code> ho mění: přidává, přepisuje nebo odebírá filtry.</li>
+            <li>Šíří se přes relace ve směru relace (standardně ze strany 1 na stranu N).</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>Rozdíl v praxi</h3>
+      <div class="code-block"><pre>Tržba = SUM ( FactInternetSales[SalesAmount] )
+-- Respektuje kontext filtru (filtry z vizuálu)
+
+Tržba všech produktů =
+CALCULATE (
+    SUM ( FactInternetSales[SalesAmount] ),
+    ALL ( DimProduct )
+)
+-- Odstraní filtr na DimProduct, ostatní filtry zachová</pre></div>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">1 · Kontext řádku</button>
+          <button class="tab-btn" type="button">2 · Kontext filtru</button>
+          <button class="tab-btn" type="button">3 · Oba kontexty</button>
+        </div>
+        <div class="tab-panel">
+          <h4>Počítaný sloupec s kontextem řádku</h4>
+          <p>V tabulce <code>FactInternetSales</code> vytvoříte počítaný sloupec:</p>
+          <div class="code-block" data-title="počítaný sloupec ve FactInternetSales"><pre>Marže % =
+DIVIDE (
+    FactInternetSales[SalesAmount]
+        - FactInternetSales[OrderQuantity] * RELATED ( DimProduct[StandardCost] ),
+    FactInternetSales[SalesAmount]
+)</pre></div>
+          <p>Tady pracuje kontext řádku: pro každý řádek se spočítá marže. <code>RELATED</code> funguje, protože v kontextu řádku je známý <code>ProductKey</code> aktuálního řádku.</p>
+        </div>
+        <div class="tab-panel">
+          <h4>Míra s kontextem filtru</h4>
+          <div class="code-block"><pre>Tržba = SUM ( FactInternetSales[SalesAmount] )</pre></div>
+          <p>Když tuto míru vložíte do vizuálu vyfiltrovaného na kategorii „Bikes“, kontext filtru se uplatní automaticky a míra vrátí jen tržby za kola.</p>
+        </div>
+        <div class="tab-panel">
+          <h4>Kombinace: SUMX s FILTER a RELATED</h4>
+          <div class="code-block"><pre>Marže větších položek =
+SUMX (
+    FILTER ( FactInternetSales, FactInternetSales[SalesAmount] &gt; 100 ),
+    FactInternetSales[SalesAmount]
+        - FactInternetSales[OrderQuantity] * RELATED ( DimProduct[StandardCost] )
+)</pre></div>
+          <p><code>FILTER</code> projde řádky <code>FactInternetSales</code>, které jsou vidět v aktuálním kontextu filtru, a ponechá ty s tržbou nad 100. <code>SUMX</code> pak nad nimi vytvoří kontext řádku a <code>RELATED</code> přes relaci dosáhne na standardní náklad produktu.</p>
+        </div>
+      </div>
+
+      <div class="callout info"><div class="callout-icon">📖</div><div>Podrobně v GOC644: kontext filtru (viz GOC644, kapitola <a href="kapitola_04_kontext.html#sec-filtr">4.2</a>), kontext řádku (<a href="kapitola_04_kontext.html#sec-radek">4.4</a>), jak oba kontexty spolupracují (<a href="kapitola_04_kontext.html#sec-spoluprace">4.5</a>), <code>CALCULATE</code> (<a href="kapitola_05_calculate.html#sec-calculate">5.6</a>) a přechod kontextu (<a href="kapitola_05_calculate.html#sec-prechod">5.13</a>).</div></div>
+    </div>
+
+    <!-- 1.5 -->
+    <div class="section" id="sec-chyby" data-toc="Časté chyby">
+      <div class="section-header"><div class="section-num">1.5</div><h2>Časté chyby z GOC644 a jejich řešení</h2></div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Chyba 1: zapomenuté ALL v jmenovateli podílu</div>
+        <div class="collapsible-body">
+          <p><strong>Problém:</strong> výsledek míry neodpovídá očekávání, protože kontext filtru se v jmenovateli neodstranil.</p>
+          <div class="tabs">
+            <div class="tab-list">
+              <button class="tab-btn" type="button">❌ Špatně</button>
+              <button class="tab-btn" type="button">✅ Správně</button>
+            </div>
+            <div class="tab-panel">
+              <div class="code-block"><pre>Podíl na celku špatně =
+DIVIDE (
+    [Tržba],
+    SUM ( FactInternetSales[SalesAmount] )
+)
+-- Jmenovatel má stejný kontext filtru jako čitatel,
+-- takže výsledek je vždy 1 (100 %), případně BLANK.</pre></div>
+            </div>
+            <div class="tab-panel">
+              <div class="code-block"><pre>Podíl na celku =
+DIVIDE (
+    [Tržba],
+    CALCULATE (
+        SUM ( FactInternetSales[SalesAmount] ),
+        ALL ( DimProduct )
+    )
+)
+-- ALL odstraní filtr na DimProduct z kontextu filtru</pre></div>
+              <p>Chcete-li podíl jen na součtu toho, co uživatel vybral v průřezech, použijte místo <code>ALL</code> funkci <code>ALLSELECTED</code>.</p>
+            </div>
+          </div>
+          <p>Viz GOC644, kapitola <a href="kapitola_05_calculate.html#sec-all">5.3</a> a <a href="kapitola_05_calculate.html#sec-calc-all">5.8</a>.</p>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Chyba 2: SUM × SUM místo iterátoru (a mýtus o pomalém SUMX)</div>
+        <div class="collapsible-body">
+          <p><strong>Mýtus:</strong> „<code>SUMX</code> je pomalejší než <code>SUM</code>, protože zbytečně iteruje.“ Není to pravda. <code>SUM ( T[c] )</code> je jen zkratka za <code>SUMX ( T, T[c] )</code> a engine z obou zápisů vytvoří stejný dotaz do Storage Engine:</p>
+          <div class="code-block"><pre>-- Obě míry jsou rovnocenné, výkon je stejný:
+Tržba = SUM ( FactInternetSales[SalesAmount] )
+Tržba = SUMX ( FactInternetSales, FactInternetSales[SalesAmount] )</pre></div>
+          <p>Pomalá nebývá iterace sama, ale to, co se počítá uvnitř: podmínka <code>IF</code> nebo míra, která pro každý řádek spustí přechod kontextu.</p>
+          <p><strong>Skutečná chyba</strong> je opačná: vynásobit dva součty místo toho, aby se násobilo na každém řádku.</p>
+          <div class="tabs">
+            <div class="tab-list">
+              <button class="tab-btn" type="button">❌ SUM × SUM</button>
+              <button class="tab-btn" type="button">✅ SUMX</button>
+            </div>
+            <div class="tab-panel">
+              <div class="code-block"><pre>Tržba špatně =
+SUM ( FactInternetSales[UnitPrice] ) * SUM ( FactInternetSales[OrderQuantity] )
+-- Součet cen krát součet kusů není žádná skutečná tržba</pre></div>
+            </div>
+            <div class="tab-panel">
+              <div class="code-block"><pre>Tržba =
+SUMX (
+    FactInternetSales,
+    FactInternetSales[UnitPrice] * FactInternetSales[OrderQuantity]
+)
+-- Nejdřív součin na každém řádku, potom součet</pre></div>
+            </div>
+          </div>
+          <p>Viz GOC644, kapitola <a href="kapitola_03_sloupce_miry.html#sec-iteratory">3.3</a>, <a href="kapitola_03_sloupce_miry.html#sec-sumx-sum">3.4</a> a <a href="kapitola_08_optimalizace.html#sec-if-sumx">8.8</a>.</p>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Chyba 3: míra v podmínce FILTER nad faktovou tabulkou</div>
+        <div class="collapsible-body">
+          <p><strong>Problém:</strong> <code>FILTER</code> s mírou v podmínce vyhodnotí míru pro každý řádek procházené tabulky, pokaždé s přechodem kontextu. Nad faktovou tabulkou to znamená miliony výpočtů ve Formula Engine. Podmínku na sloupci naopak zvládne přímo Storage Engine.</p>
+          <div class="tabs">
+            <div class="tab-list">
+              <button class="tab-btn" type="button">✅ Sloupec v podmínce</button>
+              <button class="tab-btn" type="button">❌ Míra nad fakty</button>
+              <button class="tab-btn" type="button">✅ Míra nad malou tabulkou</button>
+            </div>
+            <div class="tab-panel">
+              <div class="code-block"><pre>Tržba řádků nad 10 kusů =
+CALCULATE (
+    [Tržba prodejců],
+    KEEPFILTERS ( FactResellerSales[OrderQuantity] &gt; 10 )
+)
+-- Podmínka na sloupci = filtr ve Storage Engine = rychlé.
+-- Funguje i SUMX ( FILTER ( FactResellerSales,
+--     FactResellerSales[OrderQuantity] &gt; 10 ), FactResellerSales[SalesAmount] ).</pre></div>
+            </div>
+            <div class="tab-panel">
+              <div class="code-block"><pre>Množství = SUM ( FactResellerSales[OrderQuantity] )
+
+Tržba nad 10 kusů pomalá =
+SUMX (
+    FILTER ( FactResellerSales, [Množství] &gt; 10 ),
+    FactResellerSales[SalesAmount]
+)
+-- Míra v podmínce = přechod kontextu pro každý řádek faktů = pomalé</pre></div>
+            </div>
+            <div class="tab-panel">
+              <div class="code-block"><pre>Tržba velkých objednávek =
+CALCULATE (
+    [Tržba prodejců],
+    FILTER ( VALUES ( FactResellerSales[SalesOrderNumber] ), [Množství] &gt; 10 )
+)
+-- FILTER prochází jen čísla objednávek, ne všechny řádky faktů;
+-- [Množství] se spočítá za celou objednávku</pre></div>
+            </div>
+          </div>
+          <p><strong>Řešení:</strong> v podmínce používejte sloupce, kdykoli to jde. Pokud podmínka opravdu potřebuje míru, nechte <code>FILTER</code> procházet co nejmenší tabulku (např. <code>VALUES</code> jednoho sloupce), ne celou faktovou tabulku.</p>
+          <p>Viz GOC644, kapitola <a href="kapitola_05_calculate.html#sec-filter-kde">5.10</a>, <a href="kapitola_08_optimalizace.html#sec-fe-se">8.6</a> a <a href="kapitola_08_optimalizace.html#sec-tipy-kod">8.8</a>. Měření výkonu se věnuje téma <a href="goc6441_05_ladeni.html">Ladění výkonu</a>.</p>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div><strong>Zlaté pravidlo:</strong> když míra vrací nečekaný výsledek, nejdřív si ujasněte, jaký kontext filtru právě platí. Teprve pak rozhodněte, zda ho potřebujete změnit pomocí <code>CALCULATE</code>.</div></div>
+    </div>
+
+    <!-- Ověření -->
+    <div class="section" id="sec-overeni" data-toc="Ověřte si">
+      <div class="section-header"><div class="section-num">✔</div><h2>Ověřte si</h2></div>
+
+      <div class="quiz">
+        <div class="quiz-q">1. Jak napsat míru, která vrátí podíl na celkovém součtu bez ohledu na filtr produktu?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Jmenovatel musí mít odstraněný filtr: <code>DIVIDE ( [Tržba], CALCULATE ( [Tržba], ALL ( DimProduct ) ) )</code>. Bez <code>ALL</code> má jmenovatel stejný kontext filtru jako čitatel a výsledek je vždy 100 %.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">2. Jaký je rozdíl mezi <code>SUM ( T[c] )</code> a <code>SUMX ( T, T[c] )</code>?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Žádný: <code>SUM</code> je zkratka za <code>SUMX</code> nad jedním sloupcem a engine z obou vytvoří stejný dotaz. <code>SUMX</code> potřebujete, když se na každém řádku něco počítá (součin sloupců, <code>RELATED</code>, podmínka). Pozor na <code>SUM × SUM</code>, který dá jiný (špatný) výsledek než <code>SUMX</code> se součinem.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">3. Co je výpočet vizuálu a kdy se hodí?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Výpočet zapsaný přímo ve vizuálu, ne v modelu. Počítá nad daty, která vizuál zobrazuje, a zná jeho strukturu (řádky, předchozí řádek, nadřazenou úroveň). Hodí se pro pořadí, průběžné součty a procenta z řady v jednom vizuálu, bez zátěže modelu.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">4. Proč <code>RELATED ( DimSalesTerritory[SalesTerritoryCountry] )</code> funguje v počítaném sloupci, ale jako samostatná míra skončí chybou?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><code>RELATED</code> potřebuje kontext řádku, aby věděl, ke kterému řádku hledá hodnotu v nadřazené tabulce. Počítaný sloupec kontext řádku má, míra ne. V míře se <code>RELATED</code> dá použít jen uvnitř iterátoru (<code>SUMX</code>, <code>FILTER</code> …).</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">5. Vizuál má na řádcích zákazníky (<code>DimCustomer</code>) a hodnotu z <code>DimProduct</code> spočítanou jako <code>COUNTROWS ( DimProduct )</code>. Proč u každého zákazníka vidíte stejné číslo?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Filtr se šíří jen ve směru relace, ze strany 1 na stranu N. Z <code>DimCustomer</code> dojde do <code>FactInternetSales</code>, ale z faktů zpět do <code>DimProduct</code> už ne. Pomůže <code>CROSSFILTER</code> v míře, <code>TREATAS</code>, nebo počítat přes fakta, např. <code>DISTINCTCOUNT ( FactInternetSales[ProductKey] )</code>.</div>
+      </div>
+    </div>
+
+    <div class="collapsible">
+      <div class="collapsible-header">Kam dál – doporučené zdroje</div>
+      <div class="collapsible-body">
+        <ul>
+          <li>Další téma kurzu: <a href="goc6441_02_dynamicke.html">Tvorba dynamických reportů</a></li>
+          <li><a href="https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-visual-calculations-overview" target="_blank" rel="noopener">Výpočty vizuálu – Microsoft Learn</a></li>
+          <li><a href="https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-relationships-understand" target="_blank" rel="noopener">Relace v modelu – Microsoft Learn</a></li>
+          <li><a href="https://dax.guide/related/" target="_blank" rel="noopener">RELATED na dax.guide</a> a <a href="https://dax.guide/sumx/" target="_blank" rel="noopener">SUMX na dax.guide</a></li>
+          <li><a href="https://www.sqlbi.com/articles/understanding-context-transition/" target="_blank" rel="noopener">SQLBI: Understanding context transition</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="summary">
+      <h3>Shrnutí</h3>
+      <ul>
+        <li>Filtr se šíří po relacích ze strany 1 na stranu N. Opačný směr řeší <code>CROSSFILTER</code> v míře, <code>TREATAS</code>, nebo (opatrně) oboustranná relace.</li>
+        <li>Počítaný sloupec počítá v kontextu řádku a zabírá paměť, míra počítá v kontextu filtru při dotazu, počítaná tabulka se spočítá při aktualizaci a na filtry nereaguje.</li>
+        <li>Výpočty vizuálu počítají nad tím, co vizuál zobrazuje; průběžný součet je <code>RUNNINGSUM</code> nebo <code>WINDOW</code>, ne <code>ISINSCOPE</code>.</li>
+        <li>Kontext řádku sám nefiltruje; na filtr ho převede přechod kontextu (míra nebo <code>CALCULATE</code> uvnitř iterátoru).</li>
+        <li>Podíl na celku potřebuje v jmenovateli <code>ALL</code> (nebo <code>ALLSELECTED</code>); <code>SUM</code> a <code>SUMX</code> nad jedním sloupcem jsou rovnocenné, chybou je <code>SUM × SUM</code>.</li>
+        <li>Míru v podmínce <code>FILTER</code> vyhodnocujte nad co nejmenší tabulkou, podmínky na sloupcích dávejte rovnou do <code>CALCULATE</code>.</li>
+      </ul>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

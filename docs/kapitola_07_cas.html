@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Time Intelligence — GOC644</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu kapitol, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">Téma 7 / 10</div>
+      <h1>Time Intelligence</h1>
+      <div class="hero-subtitle">Datumová tabulka jako základ všech časových výpočtů. Nad ní pracují funkce Time Intelligence: počítají součty od začátku roku, srovnání s loňskem i průběžné součty.</div>
+      <div class="hero-meta"><span>⏱ cca 60–75 minut</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>Po této kapitole budete umět</h3>
+      <ul>
+        <li>rozhodnout mezi automatickým časovým měřítkem a vlastní datumovou tabulkou,</li>
+        <li>vytvořit datumovou tabulku v DAX pomocí <code>CALENDAR</code> / <code>CALENDARAUTO</code> a doplnit do ní sloupce,</li>
+        <li>použít jednu datumovou tabulku pro více dat ve faktech přes <code>USERELATIONSHIP</code>,</li>
+        <li>napsat míry YTD, fiskální YTD, klouzavých 12 měsíců, SPLY, meziroční změnu a průběžný součet,</li>
+        <li>spočítat stav ke konci období (sklad, zůstatek), který se přes čas nesčítá,</li>
+        <li>poznat nejčastější chyby, kvůli kterým časové výpočty vracejí špatná čísla.</li>
+      </ul>
+    </div>
+
+    <!-- 7.1 -->
+    <div class="section" id="sec-auto" data-toc="Automatické časové měřítko">
+      <div class="section-header"><div class="section-num">7.1</div><h2>Automatické časové měřítko</h2></div>
+      <p class="lead">Power BI Desktop má ve výchozím nastavení zapnuté <strong>automatické časové měřítko</strong> (<em>auto date/time</em>). Díky němu funguje práce s datem hned po načtení dat, bez jakékoli přípravy.</p>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Skrytá datumová tabulka</strong>Pro každý datumový sloupec v modelu vytvoří Desktop vlastní skrytou tabulku. Obsahuje všechny dny od začátku nejnižšího do konce nejvyššího roku, který se ve sloupci vyskytuje.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Hierarchie Rok – Čtvrtletí – Měsíc – Den</strong>V podokně Pole se pod datumovým sloupcem (např. <code>Sales[OrderDate]</code>) objeví <em>Date Hierarchy</em> s úrovněmi Year, Quarter, Month a Day. Hierarchii můžete použít ve vizuálech i v časových funkcích DAX, například pro součet od začátku roku nebo meziroční srovnání.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Hierarchie, nebo hodnota</strong>Když datum přetáhnete do vizuálu, vloží se jako hierarchie. V rozbalovací nabídce pole pak přepnete mezi <em>Hierarchie data</em> a samotným sloupcem (např. <em>OrderDate</em>).</div></div>
+
+      <figure class="figure narrow">
+        <img src="img/s121.png" alt="Dva výřezy z Power BI Desktop: v podokně Pole je pod sloupcem OrderDate tabulky Sales rozbalená Date Hierarchy s úrovněmi Year, Quarter, Month a Day; vedle rozbalovací nabídka pole OrderDate ve vizuálu s volbami OrderDate a Hierarchie data" loading="lazy" width="832" height="542">
+        <figcaption>Vlevo skrytá hierarchie pod datumovým sloupcem, vpravo nabídka pole ve vizuálu, kde se přepíná mezi hierarchií a samotným datem.</figcaption>
+      </figure>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Pro datumový sloupec, který je na straně <strong>N</strong> (více) relace, se skrytá tabulka nevytvoří, takže hierarchii nemá. Názvy měsíců a dnů v hierarchii zůstanou vždy v jazyce modelu.</div></div>
+
+      <p>Automatické měřítko je pohodlné pro rychlou analýzu, ale v modelu s více datumovými sloupci rychle přibývají skryté tabulky. Proto se u větších modelů vypíná a nahrazuje vlastní datumovou tabulkou (viz <a href="#sec-chyby">7.13</a>). Podrobnosti najdete v <a href="https://learn.microsoft.com/cs-cz/power-bi/transform-model/desktop-auto-date-time" target="_blank" rel="noopener">dokumentaci Microsoft Learn</a>.</p>
+    </div>
+
+    <!-- 7.2 -->
+    <div class="section" id="sec-vlastni" data-toc="Vlastní datumová tabulka">
+      <div class="section-header"><div class="section-num">7.2</div><h2>Vlastní datumová tabulka</h2></div>
+      <p>Když automatické časové měřítko vypnete, potřebujete vlastní datumovou tabulku (kalendář). Aby s ní časové funkce počítaly správně, musí splnit tři podmínky:</p>
+      <ul>
+        <li><strong>Unikátní datumový sloupec bez prázdných hodnot</strong> – každý den je v tabulce právě jednou.</li>
+        <li><strong>Žádné díry</strong> – v celém rozsahu je každý den, i ten, kdy se nic neprodalo.</li>
+        <li><strong>Celé roky</strong> – tabulka pokrývá celé roky. Nemusí jít o leden až prosinec, u fiskálního roku to může být třeba červenec až červen.</li>
+      </ul>
+
+      <h3>Tři cesty, jak tabulku vytvořit</h3>
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Cesta</th><th>Jak</th></tr></thead>
+        <tbody>
+          <tr><td>Import</td><td>Načtete hotový kalendář ze zdroje (databáze, Excel) a označíte ho jako <em>tabulku kalendářních dat</em>.</td></tr>
+          <tr><td>Power Query</td><td>Řadu dní vygenerujete v editoru dotazů (vzor níže).</td></tr>
+          <tr><td>DAX</td><td>Počítaná tabulka s funkcí <code>CALENDAR</code> nebo <code>CALENDARAUTO</code> (viz <a href="#sec-calendar">7.3</a>).</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Když tabulka podmínky nesplní, časové funkce nevyhodí chybu, jen tiše vrátí špatná čísla.</div></div>
+
+      <h3>Kalendář v Power Query</h3>
+      <p>V editoru Power Query vytvořte prázdný dotaz (<em>Domů › Nový zdroj › Prázdný dotaz</em>), otevřete <em>Rozšířený editor</em> a vložte:</p>
+      <div class="code-block" data-lang="M" data-title="dotaz Date"><pre>
+let
+    StartDate = #date ( 2023, 1, 1 ),
+    EndDate = #date ( 2025, 12, 31 ),
+    DayCount = Duration.Days ( EndDate - StartDate ) + 1,
+    DateList = List.Dates ( StartDate, DayCount, #duration ( 1, 0, 0, 0 ) ),
+    DateTable = Table.FromList ( DateList, Splitter.SplitByNothing ( ), { "Date" } ),
+    Typed = Table.TransformColumnTypes ( DateTable, { { "Date", type date } } ),
+    AddYear = Table.AddColumn ( Typed, "Year", each Date.Year ( [Date] ), Int64.Type ),
+    AddMonthNumber = Table.AddColumn ( AddYear, "Month Number", each Date.Month ( [Date] ), Int64.Type ),
+    AddMonth = Table.AddColumn ( AddMonthNumber, "Month", each Date.MonthName ( [Date], "cs-CZ" ), type text )
+in
+    AddMonth
+</pre></div>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>List.Dates</strong>Vytvoří seznam dní: počáteční datum, počet hodnot a krok (<code>#duration ( 1, 0, 0, 0 )</code> = jeden den). Počet dní spočítá <code>Duration.Days</code> z rozdílu dat, +1 zahrne i poslední den.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Table.FromList</strong>Převede seznam na tabulku s jedním sloupcem <code>Date</code>. <code>Table.TransformColumnTypes</code> mu nastaví typ Datum.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Table.AddColumn</strong>Přidá sloupce. Poslední argument je datový typ sloupce, jinak by zůstal typ „libovolný“.</div></div>
+      <p>Pevné hranice roku nahraďte v praxi parametry, nebo je odvoďte z faktové tabulky (začátek nejnižšího a konec nejvyššího roku).</p>
+
+      <h3>Označit jako tabulku kalendářních dat</h3>
+      <p>Ať kalendář vznikne kteroukoli cestou, označte ho v modelu jako tabulku kalendářních dat:</p>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Vyberte tabulku</strong>V podokně Data klikněte na kalendář pravým tlačítkem, nebo ho vyberte a otevřete na pásu karet <em>Nástroje tabulky</em>.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Označit jako tabulku kalendářních dat</strong>V místní nabídce nebo na pásu karet zvolte tuto položku. (Pokud máte zapnutý nový kalendářový Time Intelligence ve verzi Preview, najdete volbu v okně <em>Možnosti kalendáře</em>.)</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Vyberte sloupec s datem</strong>V rozbalovacím seznamu zvolte sloupec typu <em>Datum</em> (nebo Datum a čas), tedy <code>'Date'[Date]</code>. Celočíselný klíč typu <code>20240815</code> vybrat nelze, i když přes něj vede relace na fakta.</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Desktop sloupec zkontroluje</strong>Hodnoty musí být jedinečné, bez prázdných hodnot a souvislé (žádný den nesmí chybět). U typu Datum a čas musí mít všechny hodnoty stejný čas. Když kontrola neprojde, Desktop tabulku neoznačí a vypíše proč.</div></div>
+      <p>Co se tím změní:</p>
+      <ul>
+        <li>časové funkce fungují i tehdy, když relace na fakta vede přes celočíselný klíč, ne přes datum,</li>
+        <li>filtr na datumovém sloupci v <code>CALCULATE</code> (i z funkcí jako <code>DATESYTD</code>) automaticky odstraní filtry z ostatních sloupců kalendáře, například z roku a měsíce (viz <a href="#sec-rt">7.11</a>),</li>
+        <li>Desktop pro tuto tabulku přestane tvořit skrytou automatickou hierarchii data. Vizuály a výrazy, které ji používaly, je potřeba přepojit na sloupce kalendáře.</li>
+      </ul>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Pozor na sloupce seřazené podle jiného sloupce</div>
+        <div class="collapsible-body">
+          <p>Sloupec <code>Month</code> se v kalendáři obvykle řadí podle <code>Month Number</code> (viz <a href="#sec-sloupce">7.4</a>). Vizuál, který zobrazuje měsíce, pak na pozadí seskupuje podle <em>obou</em> sloupců, takže v kontextu filtru je filtr na <code>Month</code> i na <code>Month Number</code>.</p>
+          <p>Pokud v míře odstraníte filtr jen z <code>Month</code> (např. <code>REMOVEFILTERS ( 'Date'[Month] )</code>), filtr na <code>Month Number</code> zůstane a výsledek se nezmění. Odstranit je potřeba i sloupec, podle kterého se řadí, případně filtr z celé tabulky. Rozdíl dobře uvidíte, když si dotaz vizuálu prohlédnete v DAX dotazu (<a href="goc6441_03_dotazy.html">kapitola 3 kurzu GOC6441</a>).</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7.3 -->
+    <div class="section" id="sec-calendar" data-toc="CALENDAR a CALENDARAUTO">
+      <div class="section-header"><div class="section-num">7.3</div><h2>CALENDAR vs CALENDARAUTO</h2></div>
+      <p>Obě funkce vracejí tabulku s jediným sloupcem <code>Date</code>, ve kterém je souvislá řada dní. Liší se tím, kdo určí rozsah.</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>CALENDAR</h4>
+          <div class="sub">rozsah zadáte sami</div>
+          <p>Pevný rozsah:</p>
+          <div class="code-block"><pre>
+Calendar =
+CALENDAR (
+    DATE ( 2009, 1, 1 ),
+    DATE ( 2020, 12, 31 )
+)
+</pre></div>
+          <p>Rozsah podle dat ve faktové tabulce:</p>
+          <div class="code-block"><pre>
+Calendar =
+CALENDAR (
+    MIN ( Sales[Order Date] ),
+    MAX ( Sales[Order Date] )
+)
+</pre></div>
+        </div>
+        <div class="compare-card alt">
+          <h4>CALENDARAUTO</h4>
+          <div class="sub">rozsah podle dat v modelu</div>
+          <p>Projde všechny datumové sloupce modelu (kromě počítaných sloupců) a vytvoří celé roky od nejnižšího po nejvyšší datum:</p>
+          <div class="code-block"><pre>
+Calendar =
+CALENDARAUTO ( )
+</pre></div>
+          <p>Pro fiskální rok zadáte poslední měsíc roku:</p>
+          <div class="code-block"><pre>
+Calendar =
+CALENDARAUTO ( 6 )  -- 6 = poslední měsíc fiskálního roku
+</pre></div>
+        </div>
+      </div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Varianta s <code>MIN</code> a <code>MAX</code> začne prvním a skončí posledním dnem s prodejem, takže <em>nemusí</em> pokrýt celé roky. Pokud ji použijete, zarovnejte hranice na začátek a konec roku, například <code>DATE ( YEAR ( MIN ( Sales[Order Date] ) ), 1, 1 )</code> a <code>DATE ( YEAR ( MAX ( Sales[Order Date] ) ), 12, 31 )</code>.</div></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div><code>CALENDARAUTO</code> bere v úvahu <em>všechny</em> datumové sloupce, například i datum narození zákazníka. Rozsah pak může být mnohem širší, než potřebujete.</div></div>
+    </div>
+
+    <!-- 7.4 -->
+    <div class="section" id="sec-sloupce" data-toc="Doplnění sloupců">
+      <div class="section-header"><div class="section-num">7.4</div><h2>Doplnění sloupců přes ADDCOLUMNS</h2></div>
+      <p>Samotný sloupec s datem nestačí. Pro průřezy a osy grafů potřebujete rok, měsíc a další atributy. Přidáte je funkcí <code>ADDCOLUMNS</code>, která ke každému řádku tabulky dopočítá nové sloupce:</p>
+
+      <div class="code-block"><pre>
+Calendar =
+ADDCOLUMNS (
+    CALENDARAUTO ( ),
+    "Year", YEAR ( [Date] ),
+    "Month", FORMAT ( [Date], "mmmm" ),
+    "Month Number", MONTH ( [Date] )
+)
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Year</strong>Rok z data.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Month</strong>Název měsíce. <code>FORMAT</code> bez třetího argumentu použije jazyk modelu.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Month Number</strong>Číslo měsíce. Slouží k řazení.</div></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Sloupec <code>Month</code> seřaďte podle <code>Month Number</code> (Nástroje sloupců › <em>Seřadit podle sloupce</em>). Jinak se měsíce řadí abecedně: březen, červen, červenec, duben …</div></div>
+
+      <h3>Další užitečné sloupce</h3>
+      <p>Další sloupce, které se v kalendáři hodí:</p>
+      <div class="code-block"><pre>
+Calendar =
+ADDCOLUMNS (
+    CALENDARAUTO ( ),
+    "Year", YEAR ( [Date] ),
+    "Quarter", "Q" &amp; QUARTER ( [Date] ),
+    "Month Number", MONTH ( [Date] ),
+    "Weekday Number", WEEKDAY ( [Date], 2 ),
+    "Weekday", FORMAT ( [Date], "dddd" ),
+    "Is Weekend", WEEKDAY ( [Date], 2 ) > 5,
+    "ISO Week", WEEKNUM ( [Date], 21 ),
+    "DateKey", YEAR ( [Date] ) * 10000 + MONTH ( [Date] ) * 100 + DAY ( [Date] ),
+    "Relative Year", YEAR ( [Date] ) - YEAR ( TODAY ( ) )
+)
+</pre></div>
+      <ul>
+        <li><strong>Quarter</strong> – „Q1“ až „Q4“. Abecední řazení tu sedí, takže sloupec podle čeho řadit nepotřebuje.</li>
+        <li><strong>Weekday Number</strong> – <code>WEEKDAY</code> s parametrem 2 čísluje dny od pondělí (1) do neděle (7). Bez parametru by týden začínal nedělí.</li>
+        <li><strong>Weekday</strong> – název dne (pondělí, úterý …). Seřaďte ho podle <code>Weekday Number</code>, stejně jako měsíce.</li>
+        <li><strong>Is Weekend</strong> – TRUE pro sobotu a neděli. Díky číslování od pondělí stačí podmínka „číslo dne větší než 5“. Hodí se do průřezu i do výpočtu počtu pracovních dní.</li>
+        <li><strong>ISO Week</strong> – <code>WEEKNUM</code> s parametrem 21 vrací číslo týdne podle ISO 8601, které se používá v Česku: týden začíná pondělím a týden 1 je ten, ve kterém je první čtvrtek roku. Výchozí <code>WEEKNUM</code> počítá týdny od neděle a od 1. ledna, takže se na přelomu roku liší. Pozor: 30. 12. 2024 patří podle ISO do týdne 1 roku 2025, proto se týden kombinuje se sloupcem <code>Year</code> jen opatrně.</li>
+        <li><strong>DateKey</strong> – celé číslo ve tvaru RRRRMMDD, např. 15. 8. 2024 → 20240815. Hodí se, když faktová tabulka z datového skladu nese datum jako celočíselný klíč. Výpočet přes násobení dá celé číslo, <code>FORMAT ( [Date], "YYYYMMDD" )</code> by vrátil text.</li>
+        <li><strong>Relative Year</strong> – 0 = letošní rok, −1 = loňský, 1 = příští. Průřez nebo filtr stránky „Relative Year = 0“ pak sám přejde na nový rok, bez ručního přepínání.</li>
+      </ul>
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><code>TODAY ( )</code> se v počítané tabulce vyhodnotí při aktualizaci dat, ne při otevření sestavy. Relativní rok je tedy správně, jen pokud se model pravidelně aktualizuje.</div></div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Názvy měsíců a dnů v jiném jazyce</div>
+        <div class="collapsible-body">
+          <p>Funkce <code>FORMAT</code> přijímá jako třetí argument kód jazyka. Tak můžete mít názvy měsíců a dnů například slovensky, i když model běží v jiném jazyce:</p>
+          <div class="code-block"><pre>
+Date =
+ADDCOLUMNS (
+    CALENDAR ( MIN ( 'order'[OrderDate] ), MAX ( 'order'[OrderDate] ) ),
+    "Year", YEAR ( [Date] ),
+    "Month Number", MONTH ( [Date] ),
+    "Month", FORMAT ( [Date], "MMMM", "sk" ),
+    "Weekday Number", WEEKDAY ( [Date], 2 ),
+    "Weekday", FORMAT ( [Date], "DDDD", "sk" ),
+    "Week Number", WEEKNUM ( [Date], 21 )
+)
+</pre></div>
+          <p>Formátovací kódy (<code>MMMM</code> = celý název měsíce, <code>DDDD</code> = celý název dne) najdete v <a href="https://learn.microsoft.com/en-us/dax/custom-date-and-time-formats-for-the-format-function" target="_blank" rel="noopener">dokumentaci funkce FORMAT</a>.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7.5 -->
+    <div class="section" id="sec-vice" data-toc="Více dat ve faktech">
+      <div class="section-header"><div class="section-num">7.5</div><h2>Více datumových sloupců ve faktové tabulce</h2></div>
+      <p>Faktová tabulka často nese několik dat. V tabulce <code>FactResellerSales</code> je datum objednávky (<code>OrderDateKey</code>), odeslání (<code>ShipDateKey</code>) a splatnosti (<code>DueDateKey</code>). Jak je napojit na kalendář?</p>
+
+      <h3>Varianta 1: každé datum má vlastní kalendář</h3>
+      <p>Model obsahuje tři kopie stejné tabulky – <code>Date</code>, <code>Ship Date</code> a <code>Due Date</code> – a každá má aktivní relaci na jiný sloupec faktové tabulky. Funguje to, ale každá kopie má vlastní průřezy a osy. Objednávky a odeslání za stejný měsíc tak nikdy nezobrazíte vedle sebe v jednom vizuálu.</p>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 760 330" role="img" aria-labelledby="dg-k09-tri-kalendare">
+          <title id="dg-k09-tri-kalendare">Faktová tabulka FactResellerSales má tři aktivní relace na tři kopie kalendáře: DueDateKey na Due Date, OrderDateKey na Date a ShipDateKey na Ship Date, vždy přes sloupec DateKey</title>
+          <path class="line" d="M260,64 H380 V64 H500"/>
+          <text class="t-small" x="268" y="59">*</text>
+          <text class="t-small" x="486" y="59">1</text>
+          <path class="line" d="M260,88 H380 V169 H500"/>
+          <text class="t-small" x="268" y="83">*</text>
+          <text class="t-small" x="486" y="164">1</text>
+          <path class="line" d="M260,208 H380 V274 H500"/>
+          <text class="t-small" x="268" y="203">*</text>
+          <text class="t-small" x="486" y="269">1</text>
+          <rect class="box-fact" x="40" y="20" width="220" height="206" rx="6"/>
+          <text class="t-head" x="52" y="41">FactResellerSales</text>
+          <rect class="box" x="46" y="53" width="208" height="22" rx="3"/>
+          <text class="t-mono" x="56" y="69">DueDateKey</text>
+          <rect class="box" x="46" y="77" width="208" height="22" rx="3"/>
+          <text class="t-mono" x="56" y="93">OrderDateKey</text>
+          <text class="t-mono" x="56" y="117">OrderQuantity</text>
+          <text class="t-mono" x="56" y="141">ProductKey</text>
+          <text class="t-mono" x="56" y="165">ResellerKey</text>
+          <text class="t-mono" x="56" y="189">SalesAmount</text>
+          <rect class="box" x="46" y="197" width="208" height="22" rx="3"/>
+          <text class="t-mono" x="56" y="213">ShipDateKey</text>
+          <rect class="box-dim" x="500" y="20" width="220" height="86" rx="6"/>
+          <text class="t-head" x="512" y="41">Due Date</text>
+          <rect class="box" x="506" y="53" width="208" height="22" rx="3"/>
+          <text class="t-mono" x="516" y="69">DateKey</text>
+          <text class="t-mono" x="516" y="93">FullDateAlternateKey</text>
+          <rect class="box-dim" x="500" y="125" width="220" height="86" rx="6"/>
+          <text class="t-head" x="512" y="146">Date</text>
+          <rect class="box" x="506" y="158" width="208" height="22" rx="3"/>
+          <text class="t-mono" x="516" y="174">DateKey</text>
+          <text class="t-mono" x="516" y="198">FullDateAlternateKey</text>
+          <rect class="box-dim" x="500" y="230" width="220" height="86" rx="6"/>
+          <text class="t-head" x="512" y="251">Ship Date</text>
+          <rect class="box" x="506" y="263" width="208" height="22" rx="3"/>
+          <text class="t-mono" x="516" y="279">DateKey</text>
+          <text class="t-mono" x="516" y="303">FullDateAlternateKey</text>
+        </svg>
+        <figcaption>Každý datumový klíč faktové tabulky má vlastní kopii kalendáře: OrderDateKey vede do Date, ShipDateKey do Ship Date a DueDateKey do Due Date.</figcaption>
+      </figure>
+
+      <h3>Varianta 2: jedna tabulka s více relacemi</h3>
+      <p>Mezi tabulkami <code>Sales</code> a <code>Date</code> vedou tři relace (přes datum objednávky, splatnosti a dodání). Aktivní může být jen jedna, ostatní jsou neaktivní a v diagramu se kreslí čárkovaně. Neaktivní relaci zapnete pro výpočet jedné míry funkcí <code>USERELATIONSHIP</code>:</p>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 760 210" role="img" aria-labelledby="dg-k09-jeden-kalendar">
+          <title id="dg-k09-jeden-kalendar">Z tabulky Sales vedou sloupce OrderDateKey, DueDateKey a DeliveryDateKey tři relace na sloupec DateKey tabulky Date; relace přes OrderDateKey je aktivní (plná čára), další dvě jsou neaktivní (čárkovaně)</title>
+          <path class="line" d="M250,136 H300 L460,101 H510"/>
+          <path class="line-dash" d="M250,160 H300 L460,108 H510"/>
+          <path class="line-dash" d="M250,184 H300 L460,115 H510"/>
+          <text class="t-small" x="258" y="131">*</text>
+          <text class="t-small" x="496" y="96">1</text>
+          <text class="t-small" x="320" y="124">aktivní</text>
+          <text class="t-small" x="330" y="188">neaktivní (2×)</text>
+          <rect class="box-fact" x="40" y="20" width="210" height="182" rx="6"/>
+          <text class="t-head" x="52" y="41">Sales</text>
+          <text class="t-mono" x="56" y="69">StoreKey</text>
+          <text class="t-mono" x="56" y="93">ProductKey</text>
+          <text class="t-mono" x="56" y="117">CustomerKey</text>
+          <rect class="box" x="46" y="125" width="198" height="22" rx="3"/>
+          <text class="t-mono" x="56" y="141">OrderDateKey</text>
+          <rect class="box" x="46" y="149" width="198" height="22" rx="3"/>
+          <text class="t-mono" x="56" y="165">DueDateKey</text>
+          <rect class="box" x="46" y="173" width="198" height="22" rx="3"/>
+          <text class="t-mono" x="56" y="189">DeliveryDateKey</text>
+          <rect class="box-dim" x="510" y="40" width="210" height="134" rx="6"/>
+          <text class="t-head" x="522" y="61">Date</text>
+          <text class="t-mono" x="526" y="89">Date</text>
+          <rect class="box" x="516" y="97" width="198" height="22" rx="3"/>
+          <text class="t-mono" x="526" y="113">DateKey</text>
+          <text class="t-mono" x="526" y="137">Calendar Year</text>
+          <text class="t-mono" x="526" y="161">Month</text>
+        </svg>
+        <figcaption>Plná čára je aktivní relace přes OrderDateKey, čárkované jsou neaktivní relace přes DueDateKey a DeliveryDateKey. Všechny tři končí na stejném sloupci DateKey.</figcaption>
+      </figure>
+
+      <div class="code-block"><pre>
+Delivered Quantity =
+CALCULATE (
+    [Quantity],
+    USERELATIONSHIP (
+        Sales[Delivery Date],
+        'Date'[Date]
+    )
+)
+</pre></div>
+
+      <p>Míra <code>[Quantity]</code> počítá podle aktivní relace (datum objednávky), míra <code>[Delivered Quantity]</code> podle data dodání. Obě můžete dát do jednoho grafu s osou <code>'Date'[Month]</code>.</p>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Tabulce, která v modelu „hraje“ několik rolí přes různé sloupce, se říká <strong>role-playing dimenze</strong>. Funkci <code>USERELATIONSHIP</code> a další modifikátory relací rozebírá <a href="kapitola_05_calculate.html">kapitola 5</a>.</div></div>
+    </div>
+
+    <!-- 7.6 -->
+    <div class="section" id="sec-funkce" data-toc="Přehled datumových funkcí">
+      <div class="section-header"><div class="section-num">7.6</div><h2>Co umí funkce Time Intelligence</h2></div>
+      <p>Proč vůbec speciální funkce, když loňský rok jde vyfiltrovat i přes sloupec <code>Year</code>? Protože ruční filtr funguje jen pro výběr, se kterým jste počítali:</p>
+      <div class="code-block bad"><pre>
+Sales PY manual =
+VAR CurrentYear = MAX ( 'Date'[Year] )
+RETURN
+    CALCULATE ( [Sales], 'Date'[Year] = CurrentYear - 1 )
+</pre></div>
+      <p>V řádku „2024“ i „březen 2024“ míra vrátí správně rok 2023, resp. březen 2023. Jakmile je ale ve vizuálu jednotlivý den nebo v průřezu rozsah dat (třeba 1. 3. – 15. 3. 2024), zůstane v kontextu filtr na sloupci <code>Date</code>, který se s rokem 2023 neprotne, a míra vrátí prázdno. <code>SAMEPERIODLASTYEAR ( 'Date'[Date] )</code> naopak posune o rok přímo vybrané dny, takže funguje pro rok, měsíc, týden i libovolný rozsah.</p>
+      <p>Funkce Time Intelligence vždy pracují s datem z datumové tabulky a ušetří vám psaní složitého DAX. Pokrývají tyto okruhy:</p>
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Okruh</th><th>Příklady</th></tr></thead>
+        <tbody>
+          <tr><td>Agregace napříč časem</td><td>YTD, QTD, MTD – <code>DATESYTD</code>, <code>TOTALYTD</code>, <code>DATESBETWEEN</code>, <code>DATESINPERIOD</code></td></tr>
+          <tr><td>Porovnání napříč časem</td><td><code>DATEADD</code>, <code>PARALLELPERIOD</code>, <code>SAMEPERIODLASTYEAR</code>, <code>NEXTDAY</code> …</td></tr>
+          <tr><td>Průběžné součty</td><td>Running Total (viz <a href="#sec-rt">7.11</a>)</td></tr>
+          <tr><td>Stav ke konci období</td><td><code>CLOSINGBALANCEMONTH</code>, <code>LASTNONBLANKVALUE</code> (viz <a href="#sec-stav">7.12</a>)</td></tr>
+          <tr><td>Pracovní dny</td><td>výpočty počtu pracovních dní</td></tr>
+          <tr><td>Fiskální rok</td><td>rok, který nekončí 31. 12.</td></tr>
+        </tbody>
+      </table></div>
+      <p>Dobrý přehled všech časových výpočtů na jednom místě nabízí <a href="https://www.dutchdatadude.com/ultimate-time-based-calculations-cheat-sheet-for-dax-power-bi-including-week-based-calculations/" target="_blank" rel="noopener">cheatsheet datumových funkcí</a>.</p>
+
+      <h3>Nejpoužívanější datumové funkce</h3>
+      <p>Parametr <code>&lt;dates&gt;</code> je vždy sloupec s datem z datumové tabulky, např. <code>'Date'[Date]</code>.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Funkce</th><th>Syntaxe</th><th>Co vrací</th></tr></thead>
+        <tbody>
+          <tr><td><code>TOTALYTD</code></td><td><code>TOTALYTD ( &lt;expression&gt;, &lt;dates&gt; [, &lt;filter&gt;] [, &lt;year_end_date&gt;] )</code></td><td>hodnotu výrazu (míry) od začátku roku do posledního data v kontextu</td></tr>
+          <tr><td><code>DATESBETWEEN</code></td><td><code>DATESBETWEEN ( &lt;dates&gt;, &lt;start_date&gt;, &lt;end_date&gt; )</code></td><td>tabulku dat v zadaném intervalu včetně krajních dní</td></tr>
+          <tr><td><code>DATEADD</code></td><td><code>DATEADD ( &lt;dates&gt;, &lt;number_of_intervals&gt;, &lt;interval&gt; )</code></td><td>data posunutá o N dní, měsíců, čtvrtletí nebo let</td></tr>
+          <tr><td><code>PREVIOUSYEAR</code></td><td><code>PREVIOUSYEAR ( &lt;dates&gt; [, &lt;year_end_date&gt;] )</code></td><td>všechna data celého předchozího roku</td></tr>
+          <tr><td><code>LASTDATE</code></td><td><code>LASTDATE ( &lt;dates&gt; )</code></td><td>poslední datum v kontextu (tabulka o jednom řádku)</td></tr>
+          <tr><td><code>EOMONTH</code></td><td><code>EOMONTH ( &lt;start_date&gt;, &lt;months&gt; )</code></td><td>poslední den měsíce posunutého o N měsíců</td></tr>
+          <tr><td><code>DATEDIFF</code></td><td><code>DATEDIFF ( &lt;date1&gt;, &lt;date2&gt;, &lt;interval&gt; )</code></td><td>počet intervalů (DAY, MONTH, YEAR …) mezi dvěma daty</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div><strong>Varianty pro měsíc, čtvrtletí a den.</strong> Většina funkcí má sourozence pro jiné časové jednotky, fungují stejně:
+        <ul>
+          <li><code>TOTALYTD</code> → <code>TOTALQTD</code>, <code>TOTALMTD</code> (a obdobně <code>DATESYTD</code> → <code>DATESQTD</code>, <code>DATESMTD</code>),</li>
+          <li><code>PREVIOUSYEAR</code> → <code>PREVIOUSQUARTER</code>, <code>PREVIOUSMONTH</code>, <code>PREVIOUSDAY</code>,</li>
+          <li>zrcadlově pro následující období <code>NEXTYEAR</code>, <code>NEXTQUARTER</code>, <code>NEXTMONTH</code>, <code>NEXTDAY</code>.</li>
+        </ul>
+        Funkce <code>PREVIOUS…</code> a <code>NEXT…</code> vracejí na rozdíl od <code>DATEADD</code> vždy <em>celé</em> období: <code>CALCULATE ( [Sales], PREVIOUSMONTH ( 'Date'[Date] ) )</code> ukáže v řádku „Q2 2024“ celý březen 2024.</div></div>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Vrací tabulku dat</h4>
+          <div class="sub">DATESBETWEEN, DATEADD, PREVIOUSYEAR, LASTDATE</div>
+          <p>Patří do <code>CALCULATE</code> jako filtr:</p>
+          <div class="code-block"><pre>
+CALCULATE ( [Sales], PREVIOUSYEAR ( 'Date'[Date] ) )
+</pre></div>
+        </div>
+        <div class="compare-card alt">
+          <h4>Vrací jednu hodnotu</h4>
+          <div class="sub">TOTALYTD, EOMONTH, DATEDIFF</div>
+          <p><code>TOTALYTD</code> spočítá míru sám, <code>CALCULATE</code> kolem nepotřebuje. <code>EOMONTH</code> a <code>DATEDIFF</code> použijete ve výrazu, v podmínce nebo v počítaném sloupci:</p>
+          <div class="code-block"><pre>
+TOTALYTD ( [Sales], 'Date'[Date] )
+
+DATEDIFF ( Sales[Order Date], Sales[Delivery Date], DAY )
+</pre></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7.7 -->
+    <div class="section" id="sec-ytd" data-toc="YTD a fiskální rok">
+      <div class="section-header"><div class="section-num">7.7</div><h2>Od začátku roku a fiskální rok</h2></div>
+      <p>Součet od začátku roku (<em>Year To Date</em>, YTD) jde zapsat dvěma rovnocennými způsoby:</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">DATESYTD + CALCULATE</button>
+          <button class="tab-btn" type="button">TOTALYTD</button>
+        </div>
+        <div class="tab-panel">
+          <p><code>DATESYTD</code> vrátí tabulku dní od začátku roku do posledního data v kontextu. Tu vložíte jako filtr do <code>CALCULATE</code>:</p>
+          <div class="code-block"><pre>
+SalesYTD =
+CALCULATE (
+    SUM ( Sales[SalesAmount] ),
+    DATESYTD ( 'Date'[Date] )
+)
+</pre></div>
+        </div>
+        <div class="tab-panel">
+          <p><code>TOTALYTD</code> je zkratka: výraz (míru) i sloupec s datem zadáte v jedné funkci.</p>
+          <div class="code-block"><pre>
+SalesYTD =
+TOTALYTD (
+    [Sales],
+    'Date'[Date]
+)
+</pre></div>
+        </div>
+      </div>
+
+      <p>V matici s měsíci pak hodnota postupně narůstá: březen ukazuje leden + únor + březen, prosinec celý rok. S novým rokem začne součet znovu od nuly.</p>
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Stejně fungují výpočty za měsíc a čtvrtletí: <code>DATESMTD</code> / <code>DATESQTD</code> a <code>TOTALMTD</code> / <code>TOTALQTD</code>.</div></div>
+
+      <h3>YTD nemusí být součet</h3>
+      <p>Prvním argumentem <code>TOTALYTD</code> (a výrazem v <code>CALCULATE</code> s <code>DATESYTD</code>) může být libovolný výraz nebo míra, ne jen <code>SUM</code>. <code>DATESYTD</code> jen rozšíří období, výraz se pak spočítá nad celým obdobím najednou:</p>
+      <div class="code-block"><pre>
+-- počet různých zákazníků od začátku roku
+Customers YTD =
+TOTALYTD ( DISTINCTCOUNT ( Sales[CustomerKey] ), 'Date'[Date] )
+
+-- průměrná cena za řádek prodeje od začátku roku
+Avg Price YTD =
+CALCULATE ( AVERAGE ( Sales[Net Price] ), DATESYTD ( 'Date'[Date] ) )
+</pre></div>
+      <p>Zákazník, který nakoupil v lednu i v březnu, se v <code>Customers YTD</code> za březen započítá jednou. Součet měsíčních počtů zákazníků by ho započítal dvakrát.</p>
+
+      <h3>Fiskální rok</h3>
+      <p>Pokud firma účtuje v roce, který nekončí 31. prosince, přidáte konec fiskálního roku posledním parametrem ve tvaru <code>"měsíc-den"</code>. Pro rok od července do června:</p>
+      <div class="compare">
+        <div class="compare-card">
+          <h4>DATESYTD</h4>
+          <div class="code-block"><pre>
+SalesYTD =
+CALCULATE (
+    SUM ( Sales[SalesAmount] ),
+    DATESYTD ( 'Date'[Date], "6-30" )
+)
+</pre></div>
+        </div>
+        <div class="compare-card alt">
+          <h4>TOTALYTD</h4>
+          <div class="code-block"><pre>
+SalesYTD =
+TOTALYTD (
+    [Sales],
+    'Date'[Date],
+    "6-30"
+)
+</pre></div>
+        </div>
+      </div>
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Aby měsíce ve vizuálu šly ve fiskálním pořadí, přidejte do datumové tabulky sloupec s čísly fiskálních měsíců (červenec = 1 … červen = 12) a seřaďte podle něj název měsíce.</div></div>
+    </div>
+
+    <!-- 7.8 -->
+    <div class="section" id="sec-obdobi" data-toc="Libovolné období">
+      <div class="section-header"><div class="section-num">7.8</div><h2>Libovolné období</h2></div>
+      <p>Pro období, které nezačíná prvním dnem roku, slouží dvě funkce. Jedna vrací pevný interval, druhá klouzavé okno, které se posouvá s výběrem ve vizuálu.</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">DATESBETWEEN – pevné období</button>
+          <button class="tab-btn" type="button">DATESINPERIOD – klouzavé období</button>
+        </div>
+        <div class="tab-panel">
+          <p>Období od – do včetně krajních dní. Tato míra ukáže prodeje za první pololetí 2013 bez ohledu na to, jaký rok je ve vizuálu vybraný:</p>
+          <div class="code-block"><pre>
+Sales in first half of 2013 =
+CALCULATE (
+    [Sales],
+    DATESBETWEEN (
+        'Date'[Date],
+        DATE ( 2013, 1, 1 ),
+        DATE ( 2013, 6, 30 )
+    )
+)
+</pre></div>
+        </div>
+        <div class="tab-panel">
+          <p>Období určené počátečním datem, počtem intervalů a jednotkou. Záporný počet znamená „zpět“:</p>
+          <div class="code-block"><pre>
+Sales 12M =
+CALCULATE (
+    SUM ( Sales[Sales Amount] ),
+    DATESINPERIOD (
+        'Date'[Date],
+        MAX ( 'Date'[Date] ),
+        -1, YEAR
+    )
+)
+</pre></div>
+          <p><code>MAX ( 'Date'[Date] )</code> je poslední den v aktuálním výběru. Od něj se odpočítá jeden rok zpět, takže míra vrací součet za <strong>posledních 12 měsíců</strong>. V řádku „březen 2024“ tak sečte duben 2023 až březen 2024.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7.9 -->
+    <div class="section" id="sec-sply" data-toc="SPLY a meziroční změna">
+      <div class="section-header"><div class="section-num">7.9</div><h2>Stejné období loni a meziroční změna</h2></div>
+      <p><strong>SPLY</strong> (<em>Same Period Last Year</em>) je hodnota za předchozí rok ve stejném rozsahu jako aktuální výběr. Pokud je vybraný leden až březen 2024, vrátí leden až březen 2023.</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>SAMEPERIODLASTYEAR</h4>
+          <div class="sub">zkratka pro posun o rok</div>
+          <div class="code-block"><pre>
+Sales_SPLY :=
+CALCULATE (
+    SUM ( Sales[SalesAmount] ),
+    SAMEPERIODLASTYEAR ( 'Date'[Date] )
+)
+</pre></div>
+        </div>
+        <div class="compare-card alt">
+          <h4>DATEADD</h4>
+          <div class="sub">posune o dny, měsíce, čtvrtletí i roky</div>
+          <div class="code-block"><pre>
+Sales_SPLY :=
+CALCULATE (
+    SUM ( Sales[SalesAmount] ),
+    DATEADD ( 'Date'[Date], -1, YEAR )
+)
+</pre></div>
+        </div>
+      </div>
+      <p>Oba zápisy vrací stejný výsledek. <code>DATEADD</code> je obecnější: s <code>-1, MONTH</code> dostanete předchozí měsíc, s <code>-1, QUARTER</code> předchozí čtvrtletí.</p>
+
+      <h3>Meziroční změna (YoY)</h3>
+      <p>Meziroční změnu v procentech postavíte ze dvou měr. Míru pro loňský rok napíšete jednou a v dalších mírách ji jen voláte:</p>
+      <div class="code-block"><pre>
+Sales PY =
+CALCULATE (
+    [Sales Amount],
+    SAMEPERIODLASTYEAR ( 'Date'[Date] )
+)
+</pre></div>
+      <div class="code-block"><pre>
+Sales YoY % =
+VAR CurrentSales = [Sales Amount]
+VAR PreviousSales = [Sales PY]
+RETURN
+    IF (
+        NOT ISBLANK ( CurrentSales )
+            &amp;&amp; NOT ISBLANK ( PreviousSales ),
+        DIVIDE ( CurrentSales - PreviousSales, PreviousSales )
+    )
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Míra pro loňský rok</strong><code>[Sales PY]</code> je samostatná míra, takže ji můžete dát i do sestavy vedle letošních čísel.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>DIVIDE</strong>Ošetří dělení nulou a prázdným loňským rokem: místo chyby vrátí BLANK.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Neúplné období</strong>Bez kontroly <code>ISBLANK</code> by rok (nebo měsíc), pro který ještě nejsou letošní data, ukázal −100 %: prázdná letošní hodnota se počítá jako 0 a (0 − loni) / loni = −1.</div></div>
+
+      <h3>Calculation group pro všechny míry</h3>
+      <p>Potřebujete-li PY a YoY pro <em>všechny</em> míry najednou, nepište je ke každé míře zvlášť. Vytvořte calculation group (jak na to, popisuje navazující kurz GOC6441, <a href="goc6441_02_dynamicke.html#sec-calc-groups">téma 2.3</a>), třeba <code>Time Calculation</code> se sloupcem <code>Calculation</code> a čtyřmi položkami. Místo konkrétní míry v nich stojí <code>SELECTEDMEASURE ( )</code>:</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Aktuální</button>
+          <button class="tab-btn" type="button">PY</button>
+          <button class="tab-btn" type="button">YoY</button>
+          <button class="tab-btn" type="button">YoY %</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block" data-title="položka Aktuální"><pre>
+SELECTEDMEASURE ( )
+</pre></div>
+          <p>Míra beze změny. Bez této položky by po výběru PY v průřezu nešlo zobrazit vedle sebe letošní a loňská čísla.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block" data-title="položka PY"><pre>
+CALCULATE (
+    SELECTEDMEASURE ( ),
+    SAMEPERIODLASTYEAR ( 'Date'[Date] )
+)
+</pre></div>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block" data-title="položka YoY"><pre>
+VAR CurrentValue = SELECTEDMEASURE ( )
+VAR PreviousValue =
+    CALCULATE ( SELECTEDMEASURE ( ), SAMEPERIODLASTYEAR ( 'Date'[Date] ) )
+RETURN
+    IF (
+        NOT ISBLANK ( CurrentValue )
+            &amp;&amp; NOT ISBLANK ( PreviousValue ),
+        CurrentValue - PreviousValue
+    )
+</pre></div>
+          <div class="code-block" data-title="dynamický formátovací řetězec položky YoY"><pre>
+SELECTEDMEASUREFORMATSTRING ( )
+</pre></div>
+          <p>Rozdíl má stejné jednotky jako míra (Kč, kusy …), proto převezme její formát. <code>SELECTEDMEASUREFORMATSTRING</code> vrací formátovací řetězec míry ve vizuálu. Položka bez vlastního formátovacího řetězce se chová stejně.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block" data-title="položka YoY %"><pre>
+VAR CurrentValue = SELECTEDMEASURE ( )
+VAR PreviousValue =
+    CALCULATE ( SELECTEDMEASURE ( ), SAMEPERIODLASTYEAR ( 'Date'[Date] ) )
+RETURN
+    IF (
+        NOT ISBLANK ( CurrentValue )
+            &amp;&amp; NOT ISBLANK ( PreviousValue ),
+        DIVIDE ( CurrentValue - PreviousValue, PreviousValue )
+    )
+</pre></div>
+          <div class="code-block" data-title="dynamický formátovací řetězec položky YoY %"><pre>
+"0.0 %"
+</pre></div>
+          <p>Procenta potřebují vlastní formát bez ohledu na to, jestli je míra v Kč, nebo v kusech. Desetinný oddělovač se zobrazí podle národního prostředí.</p>
+        </div>
+      </div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Ošetření prázdných hodnot</strong>Stejné jako u míry výše: bez <code>NOT ISBLANK</code> by měsíce bez letošních dat ukázaly −100 % a záporný rozdíl ve výši celého loňska.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Použití</strong>Sloupec <code>'Time Calculation'[Calculation]</code> dejte do sloupců matice a do hodnot libovolné míry: <code>[Sales Amount]</code>, <code>[Quantity]</code>, <code>[Margin]</code>. Každá dostane všechny čtyři výpočty.</div></div>
+    </div>
+
+    <!-- 7.10 -->
+    <div class="section" id="sec-pp" data-toc="PARALLELPERIOD">
+      <div class="section-header"><div class="section-num">7.10</div><h2>PARALLELPERIOD – celé ukončené období</h2></div>
+      <p><code>PARALLELPERIOD</code> také posouvá období zpět, ale vrací vždy <strong>celé</strong> období v zadané jednotce: celý rok, celé čtvrtletí nebo celý měsíc. Rozdíl proti <code>SAMEPERIODLASTYEAR</code> je nejlépe vidět na výběru prvních tří měsíců roku 2024:</p>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Co vrací</th><th>Rok</th><th class="n">1</th><th class="n">2</th><th class="n">3</th><th class="n">4</th><th class="n">5</th><th class="n">6</th><th class="n">7</th><th class="n">8</th><th class="n">9</th><th class="n">10</th><th class="n">11</th><th class="n">12</th></tr></thead>
+        <tbody>
+          <tr><td>Výběr ve vizuálu</td><td>2024</td><td class="n" style="background:var(--orange-soft);font-weight:700">●</td><td class="n" style="background:var(--orange-soft);font-weight:700">●</td><td class="n" style="background:var(--orange-soft);font-weight:700">●</td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td></tr>
+          <tr><td>SAMEPERIODLASTYEAR</td><td>2023</td><td class="n" style="background:var(--blue-soft);font-weight:700">●</td><td class="n" style="background:var(--blue-soft);font-weight:700">●</td><td class="n" style="background:var(--blue-soft);font-weight:700">●</td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td></tr>
+          <tr><td>PARALLELPERIOD</td><td>2023</td><td class="n" style="background:var(--blue-soft);font-weight:700">●</td><td class="n" style="background:var(--blue-soft);font-weight:700">●</td><td class="n" style="background:var(--blue-soft);font-weight:700">●</td><td class="n" style="background:var(--blue-soft);font-weight:700">●</td><td class="n" style="background:var(--blue-soft);font-weight:700">●</td><td class="n" style="background:var(--blue-soft);font-weight:700">●</td><td class="n" style="background:var(--blue-soft);font-weight:700">●</td><td class="n" style="background:var(--blue-soft);font-weight:700">●</td><td class="n" style="background:var(--blue-soft);font-weight:700">●</td><td class="n" style="background:var(--blue-soft);font-weight:700">●</td><td class="n" style="background:var(--blue-soft);font-weight:700">●</td><td class="n" style="background:var(--blue-soft);font-weight:700">●</td></tr>
+        </tbody>
+      </table></div>
+      <p class="table-caption">Měsíce, které jednotlivé funkce ponechají v kontextu filtru.</p>
+
+      <div class="code-block"><pre>
+Sales PP =
+CALCULATE (
+    SUM ( 'order'[SubTotal] ),
+    PARALLELPERIOD (
+        'date'[Date],
+        -1,
+        YEAR
+    )
+)
+</pre></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Bez ohledu na to, kolik měsíců je vybráno, vrátí <code>PARALLELPERIOD</code> s jednotkou <code>YEAR</code> celý předchozí rok. <code>SAMEPERIODLASTYEAR</code> naopak drží stejný rozsah jako výběr.</div></div>
+      <p>Hodí se třeba pro poměr „kolik z loňského celoročního výsledku už letos máme“: letošní YTD vydělené celým loňským rokem z <code>PARALLELPERIOD</code>.</p>
+    </div>
+
+    <!-- 7.11 -->
+    <div class="section" id="sec-rt" data-toc="Průběžný součet">
+      <div class="section-header"><div class="section-num">7.11</div><h2>Průběžný součet (Running Total) <span class="badge-adv">Pokročilé</span></h2></div>
+      <p>Na rozdíl od YTD se průběžný součet s novým rokem nenuluje. Sčítá vše od prvního dne v datumové tabulce až po aktuální datum. Hotová funkce pro něj není, zapíšete ho přes <code>CALCULATE</code> a <code>FILTER</code>:</p>
+
+      <div class="code-block"><pre>
+SalesAmountRT :=
+CALCULATE (
+    SUM ( Sales[SalesAmount] ),
+    FILTER (
+        ALL ( 'Date' ),
+        'Date'[Date] &lt;= MAX ( 'Date'[Date] )
+    )
+)
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>ALL ( 'Date' )</strong>Odstraní filtr kalendáře, který přichází z vizuálu, takže FILTER prochází všechny dny.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>&lt;= MAX ( 'Date'[Date] )</strong>Ponechá všechny dny do posledního data v aktuálním kontextu. <code>MAX</code> se tu vyhodnotí v původním kontextu buňky, protože je argumentem vnějšího výrazu, ne míry volané v iterátoru.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>CALCULATE</strong>Sečte prodeje za takto rozšířené období.</div></div>
+
+      <p>Výsledek: každý měsíc ukazuje součet od prvního dne v datumové tabulce do svého posledního dne.</p>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Stejná míra s proměnnou</div>
+        <div class="collapsible-body">
+          <p>Poslední viditelné datum si můžete nejdřív uložit do proměnné a v <code>CALCULATE</code> pak použít jednoduchý filtr:</p>
+          <div class="code-block"><pre>
+SalesAmountRT :=
+VAR LastVisibleDate = MAX ( 'Date'[Date] )
+RETURN
+    CALCULATE (
+        SUM ( Sales[SalesAmount] ),
+        'Date'[Date] &lt;= LastVisibleDate
+    )
+</pre></div>
+          <p>Filtr <code>'Date'[Date] &lt;= LastVisibleDate</code> nahradí jen filtr na sloupci <code>Date</code>. Že to stačí i ve vizuálu s rokem a měsícem, zajistí <strong>označení tabulky jako tabulky kalendářních dat</strong>: filtr na jejím datumovém sloupci pak v <code>CALCULATE</code> automaticky odstraní filtry ze všech ostatních sloupců kalendáře. Bez označení by filtr na měsíci zůstal a míra by vrátila jen součet za aktuální měsíc. Proč patří <code>MAX</code> do proměnné, vysvětluje <a href="kapitola_04_kontext.html#sec-var-chyba">kapitola 4.8</a>.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7.12 -->
+    <div class="section" id="sec-stav" data-toc="Stav ke konci období">
+      <div class="section-header"><div class="section-num">7.12</div><h2>Semiaditivní míry: stav ke konci období <span class="badge-adv">Pokročilé</span></h2></div>
+      <p class="lead">Tržby se dají sčítat po dnech, měsících i letech. <strong>Stav</strong> – množství na skladě, zůstatek na účtu, počet zaměstnanců – ale ne: sčítat ho můžete přes produkty nebo sklady, ne však přes čas. Takovým mírám se říká <strong>semiaditivní</strong>. Za měsíc nebo rok chcete stav k jeho <em>poslednímu</em> dni.</p>
+
+      <p>Tabulka <code>Stock</code> obsahuje snímky stavu skladu. Je napojená na kalendář přes <code>Stock[Date]</code> a kalendář pokrývá celý rok 2024. Poslední načtený snímek je z 15. dubna:</p>
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Date</th><th class="n">Produkt A</th><th class="n">Produkt B</th><th class="n">Celkem</th></tr></thead>
+        <tbody>
+          <tr><td>31. 1. 2024</td><td class="n">40</td><td class="n">60</td><td class="n">100</td></tr>
+          <tr><td>29. 2. 2024</td><td class="n">35</td><td class="n">50</td><td class="n">85</td></tr>
+          <tr><td>31. 3. 2024</td><td class="n">50</td><td class="n">45</td><td class="n">95</td></tr>
+          <tr><td>15. 4. 2024</td><td class="n">30</td><td class="n">40</td><td class="n">70</td></tr>
+        </tbody>
+      </table></div>
+
+      <p>Základem je obyčejný součet, který funguje pro jeden den. Všechny následující varianty ho jen vyhodnotí k vhodnému dni:</p>
+      <div class="code-block"><pre>
+Stock Qty =
+SUM ( Stock[Quantity] )
+</pre></div>
+
+      <h3>Stav k poslednímu dni kalendáře</h3>
+      <p>Tyto funkce berou poslední den <em>období z kalendáře</em> bez ohledu na to, jestli k němu existují data.</p>
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">CLOSINGBALANCEMONTH</button>
+          <button class="tab-btn" type="button">LASTDATE</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+Stock Closing Month =
+CLOSINGBALANCEMONTH ( [Stock Qty], 'Date'[Date] )
+</pre></div>
+          <p>Spočítá míru k poslednímu dni <strong>měsíce</strong>, do kterého patří poslední datum v kontextu. Pro březen je to 31. 3., pro celý rok 31. 12. Varianty <code>CLOSINGBALANCEQUARTER</code> a <code>CLOSINGBALANCEYEAR</code> berou konec čtvrtletí, resp. roku. Pozor: <code>CLOSINGBALANCEYEAR</code> v řádku „březen“ ukáže stav k 31. 12., ne k 31. 3.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+Stock Last Date =
+CALCULATE (
+    [Stock Qty],
+    LASTDATE ( 'Date'[Date] )
+)
+</pre></div>
+          <p><code>LASTDATE</code> vrátí poslední den z aktuálního výběru, ať je to měsíc, týden, nebo rozsah zvolený v průřezu. V řádcích měsíců dává totéž co <code>CLOSINGBALANCEMONTH</code>, v řádku týdne ale vezme konec týdne, ne konec měsíce.</p>
+        </div>
+      </div>
+
+      <h3>Stav k poslednímu dni s daty</h3>
+      <p>Tyto zápisy hledají poslední den, ke kterému <em>existuje snímek</em>. Hodí se pro rozpracovaný měsíc i pro data, která se nesnímkují k poslednímu dni.</p>
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">LASTNONBLANK</button>
+          <button class="tab-btn" type="button">LASTNONBLANKVALUE</button>
+          <button class="tab-btn" type="button">MAX ze snímků</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+Stock Last Nonblank =
+CALCULATE (
+    [Stock Qty],
+    LASTNONBLANK ( 'Date'[Date], [Stock Qty] )
+)
+</pre></div>
+          <p><code>LASTNONBLANK</code> projde dny z výběru a vrátí poslední, pro který míra <code>[Stock Qty]</code> není prázdná. Ten pak <code>CALCULATE</code> použije jako filtr. Obdobou pro stav na začátku je <code>FIRSTNONBLANK</code>.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+Stock Last Value =
+LASTNONBLANKVALUE ( 'Date'[Date], [Stock Qty] )
+</pre></div>
+          <p>Zkratka předchozího zápisu: najde stejný den a rovnou vrátí hodnotu míry k němu, takže <code>CALCULATE</code> nepotřebujete.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+Stock Closing =
+VAR LastDateWithData = MAX ( Stock[Date] )
+RETURN
+    CALCULATE (
+        [Stock Qty],
+        'Date'[Date] = LastDateWithData
+    )
+</pre></div>
+          <p><code>MAX ( Stock[Date] )</code> vrátí poslední den, pro který jsou v aktuálním výběru snímky. Filtr na <code>'Date'[Date]</code> pak nahradí výběr celého období jediným dnem. Pokud v období žádný snímek není, je proměnná prázdná a míra vrátí BLANK. Na rozdíl od <code>LASTNONBLANK</code> nemusí vyhodnocovat míru pro každý den kalendáře, takže je na velkých datech rychlejší.</p>
+        </div>
+      </div>
+
+      <h3>Srovnání na ukázkových datech</h3>
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Měsíc</th><th class="n">Stock Qty<br>(součet)</th><th class="n">CLOSINGBALANCEMONTH<br>LASTDATE</th><th class="n">LASTNONBLANK<br>LASTNONBLANKVALUE<br>MAX ze snímků</th></tr></thead>
+        <tbody>
+          <tr><td>leden 2024</td><td class="n">100</td><td class="n">100</td><td class="n">100</td></tr>
+          <tr><td>únor 2024</td><td class="n">85</td><td class="n">85</td><td class="n">85</td></tr>
+          <tr><td>březen 2024</td><td class="n">95</td><td class="n">95</td><td class="n">95</td></tr>
+          <tr><td>duben 2024</td><td class="n">70</td><td class="n" style="background:var(--orange-soft);font-weight:700">(prázdné)</td><td class="n">70</td></tr>
+          <tr class="total"><td>Celkem 2024</td><td class="n" style="background:var(--orange-soft);font-weight:700">350</td><td class="n" style="background:var(--orange-soft);font-weight:700">(prázdné)</td><td class="n">70</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Součet přes čas je nesmysl</strong>V měsících je snímek jen jeden, takže součet náhodou sedí. Za rok ale sečte čtyři stavy: 100 + 85 + 95 + 70 = 350 kusů, které na skladě nikdy nebyly. Skutečný stav je 70.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Poslední den kalendáře</strong><code>CLOSINGBALANCEMONTH</code> i <code>LASTDATE</code> hledají stav pro duben k 30. 4. a pro celý rok k 31. 12. 2024. Snímky z těchto dní ještě nejsou, proto je výsledek prázdný.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Poslední den s daty</strong><code>LASTNONBLANK</code>, <code>LASTNONBLANKVALUE</code> i <code>MAX</code> ze snímků najdou 15. 4., a proto ukážou 70 v dubnu i za celý rok.</div></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Funkce <code>CLOSINGBALANCE…</code> jsou v pořádku pro uzavřená období, kdy snímek existuje ke každému konci měsíce. Pro rozpracovaný měsíc nebo data, která nekončí posledním dnem, použijte poslední den s daty. Pro stav na začátku období existují <code>OPENINGBALANCEMONTH</code>, <code>OPENINGBALANCEQUARTER</code> a <code>OPENINGBALANCEYEAR</code> (stav k poslednímu dni <em>předchozího</em> období).</div></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>V řádcích s produkty vrací <code>MAX ( Stock[Date] )</code> poslední snímek <em>daného produktu</em>. Pokud se produkty snímkují v různé dny, může celkový součet obsahovat jiný den než jednotlivé řádky. Chcete-li jeden společný den pro všechny produkty, spočítejte ho bez filtru produktu: <code>CALCULATE ( MAX ( Stock[Date] ), REMOVEFILTERS ( 'Product' ) )</code>.</div></div>
+    </div>
+
+    <!-- 7.13 -->
+    <div class="section" id="sec-chyby" data-toc="Časté chyby">
+      <div class="section-header"><div class="section-num">7.13</div><h2>Časté chyby v Time Intelligence</h2></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Chyba</th><th>Co se stane a jak ji opravit</th></tr></thead>
+        <tbody>
+          <tr><td>Neoznačená datumová tabulka</td><td>Relace přes celé číslo (např. <code>20240815</code>) vyžaduje <em>Označit jako tabulku kalendářních dat</em>, jinak časové funkce nepočítají správně.</td></tr>
+          <tr><td>Díry v kalendáři</td><td>Chybějící dny nebo neúplné roky způsobí, že posuny a YTD počítají špatně.</td></tr>
+          <tr><td>DateKey místo data</td><td>Funkcím předávejte sloupec typu <em>Datum</em>, ne celé číslo.</td></tr>
+          <tr><td>Datum z faktové tabulky</td><td><code>Sales[OrderDate]</code> zná jen dny, kdy se prodávalo. Vždy použijte <code>'Date'[Date]</code>.</td></tr>
+          <tr><td>Neaktivní relace</td><td>Výpočet jde přes aktivní relaci. Pro jiné datum použijte <code>USERELATIONSHIP</code> (<a href="#sec-vice">7.5</a>).</td></tr>
+          <tr><td>Budoucí dny v kalendáři</td><td>YTD a průběžný součet pokračují i za posledním dnem s daty a ukazují stejné číslo až do konce roku. Ošetřete to podmínkou, která pro dny bez dat vrátí BLANK.</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Automatické časové měřítko vypněte (Soubor › Možnosti a nastavení › Možnosti › Načtení dat). Pro každý datumový sloupec tvoří skrytý kalendář a zbytečně zvětšuje model.</div></div>
+    </div>
+
+    <!-- Ověření -->
+    <div class="section" id="sec-overeni" data-toc="Ověřte si">
+      <div class="section-header"><div class="section-num">✔</div><h2>Ověřte si</h2></div>
+
+      <div class="quiz">
+        <div class="quiz-q">1. Proč je lepší jedna datumová tabulka s několika relacemi než tři kopie kalendáře pro datum objednávky, odeslání a splatnosti?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Se třemi kopiemi má každé datum vlastní osu a průřezy, takže objednávky a odeslání za stejný měsíc nezobrazíte v jednom vizuálu. S jednou tabulkou stačí sdílená osa a míra pro jiné datum zapne neaktivní relaci přes <code>USERELATIONSHIP</code>.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">2. Ve vizuálu jsou vybrány měsíce leden až březen 2024. Co vrátí <code>SAMEPERIODLASTYEAR</code> a co <code>PARALLELPERIOD ( 'Date'[Date], -1, YEAR )</code>?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><code>SAMEPERIODLASTYEAR</code> vrátí leden až březen 2023. <code>PARALLELPERIOD</code> vrátí celý rok 2023.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">3. Míra YoY % ukazuje pro rok, za který ještě nejsou data, −100 %. Proč a jak to opravit?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Prázdná letošní hodnota se v rozdílu počítá jako 0, takže (0 − loni) / loni = −1. Před výpočtem ověřte, že letošní ani loňská hodnota není prázdná (<code>NOT ISBLANK</code>), a teprve pak dělte přes <code>DIVIDE</code>.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">4. Čím se liší míra s <code>DATESYTD</code> od průběžného součtu z 7.11?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">YTD sčítá od začátku (případně fiskálního) roku a s novým rokem začíná znovu. Průběžný součet sčítá od prvního dne v datumové tabulce a nenuluje se.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">5. Můžete funkci <code>DATESYTD</code> předat sloupec <code>Sales[OrderDate]</code>?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Neměli byste. Sloupec z faktové tabulky obsahuje jen dny s prodejem a nemá souvislou řadu dní. Časovým funkcím předávejte vždy datumový sloupec z kalendáře, např. <code>'Date'[Date]</code>.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">6. Sklad má snímky stavu k 31. 1., 29. 2., 31. 3. a 15. 4. 2024. Co ukáže za duben míra s <code>CLOSINGBALANCEMONTH</code> a proč nestačí stav za rok sečíst?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><code>CLOSINGBALANCEMONTH</code> počítá k poslednímu dni měsíce, tedy k 30. 4., kdy snímek není, takže duben je prázdný. Stav je semiaditivní: přes čas se nesčítá, za rok platí stav k poslednímu dni s daty (15. 4.). Spočítáte ho přes <code>MAX ( Stock[Date] )</code> v proměnné a <code>CALCULATE</code>, nebo přes <code>LASTNONBLANKVALUE</code>.</div>
+      </div>
+    </div>
+
+    <div class="collapsible">
+      <div class="collapsible-header">Kam dál – doporučené zdroje</div>
+      <div class="collapsible-body">
+        <ul>
+          <li><a href="https://learn.microsoft.com/en-us/dax/time-intelligence-functions-dax" target="_blank" rel="noopener">Přehled funkcí Time Intelligence – Microsoft Learn</a></li>
+          <li><a href="https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-date-tables" target="_blank" rel="noopener">Označení tabulky kalendářních dat v Power BI Desktop – Microsoft Learn</a></li>
+          <li><a href="https://dax.guide/datesytd/" target="_blank" rel="noopener">DATESYTD na dax.guide</a> a <a href="https://dax.guide/closingbalancemonth/" target="_blank" rel="noopener">CLOSINGBALANCEMONTH na dax.guide</a></li>
+          <li><a href="https://www.daxpatterns.com/standard-time-related-calculations/" target="_blank" rel="noopener">DAX Patterns: Standard time-related calculations</a></li>
+          <li><a href="https://www.sqlbi.com/articles/semi-additive-measures-in-dax/" target="_blank" rel="noopener">SQLBI: Semi-Additive Measures in DAX</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout success"><div class="callout-icon">✅</div><div><strong>Procvičte si:</strong> <a href="cviceni_05_cas.html">Cvičení 5: Time Intelligence</a> nad databází AdventureWorks DW 2019.</div></div>
+
+    <div class="summary">
+      <h3>Shrnutí</h3>
+      <ul>
+        <li>Automatické časové měřítko je pohodlné, ale v reálném modelu ho nahraďte vlastní datumovou tabulkou: unikátní data, žádné díry, celé roky.</li>
+        <li>Kalendář v DAX vytvoříte přes <code>CALENDAR</code> nebo <code>CALENDARAUTO</code> a sloupce doplníte <code>ADDCOLUMNS</code>. Název měsíce řaďte podle čísla měsíce.</li>
+        <li>Jedna datumová tabulka slouží více datům ve faktech: aktivní relace + <code>USERELATIONSHIP</code>.</li>
+        <li>Funkce vracející tabulku dat (<code>DATESYTD</code>, <code>DATEADD</code>, <code>SAMEPERIODLASTYEAR</code>, <code>PARALLELPERIOD</code> …) patří do <code>CALCULATE</code> jako filtr.</li>
+        <li>Průběžný součet nemá vlastní funkci: <code>CALCULATE</code> + <code>FILTER ( ALL ( 'Date' ), 'Date'[Date] &lt;= MAX ( 'Date'[Date] ) )</code>.</li>
+        <li>Stav (sklad, zůstatek) se přes čas nesčítá. Počítejte ho k poslednímu dni s daty (<code>MAX</code> nad faktem + <code>CALCULATE</code>, nebo <code>LASTNONBLANKVALUE</code>), <code>CLOSINGBALANCEMONTH</code> bere poslední den kalendáře.</li>
+        <li>PY, YoY a YoY % pro všechny míry najednou řeší calculation group se <code>SELECTEDMEASURE ( )</code> a vlastním formátem pro procenta.</li>
+      </ul>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

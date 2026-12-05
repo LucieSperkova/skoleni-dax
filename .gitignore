@@ -1,0 +1,12 @@
+# Repo se publikuje přes GitHub Pages jako veřejné – podklady mimo web do něj nesmí
+*.docx
+*.pptx
+goc644-materials/
+
+# Pomocné soubory z vývoje
+__pycache__/
+.playwright-mcp/
+*.tmp
+*.log
+.DS_Store
+Thumbs.db

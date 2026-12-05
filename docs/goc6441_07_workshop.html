@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Workshop — GOC6441</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu kapitol, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">GOC6441 · Téma 7 / 7</div>
+      <h1>Workshop — závěrečné cvičení</h1>
+      <div class="hero-subtitle">Techniky z celého kurzu v jednom scénáři nad modelem Adventure Works DW: calculation group, parametry polí, optimalizace pomalé míry a zabezpečení RLS a OLS.</div>
+      <div class="hero-meta"><span>⏱ cca 105–120 minut</span><span>🔨 Praktická práce</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>Po tomto workshopu budete umět</h3>
+      <ul>
+        <li>vytvořit calculation group pro časové srovnání (aktuální období, loňský rok, YoY %),</li>
+        <li>přidat parametr polí, kterým si uživatel přepíná zobrazenou metriku,</li>
+        <li>změřit pomalou míru v Analyzátoru výkonu a DAX Studiu a přepsat ji bez zbytečné iterace,</li>
+        <li>omezit řádky rolí RLS a skrýt citlivý sloupec pomocí OLS,</li>
+        <li>připravit model k publikování do Power BI Service.</li>
+      </ul>
+    </div>
+
+    <!-- 7.1 -->
+    <div class="section" id="sec-scenar" data-toc="Scénář a příprava">
+      <div class="section-header"><div class="section-num">7.1</div><h2>Scénář a příprava modelu</h2></div>
+      <p class="lead">Pracujeme s modelem <strong>Adventure Works DW 2019</strong>. Úkolem je vytvořit pokročilou prodejní sestavu s těmito vlastnostmi:</p>
+      <ul>
+        <li><strong>Calculation group</strong> pro srovnání: aktuální období, předchozí rok, YoY %.</li>
+        <li><strong>Parametr polí</strong> (<em>field parameter</em>) pro přepínání mezi metrikami tržby, zisk a množství.</li>
+        <li><strong>Optimalizace</strong> pomalé míry pro tržby 100 nejdražších produktů.</li>
+        <li><strong>Zabezpečení</strong>: obchodní manažeři vidí jen svůj region (RLS), role Finance nikdy neuvidí mzdovou sazbu zaměstnanců (OLS).</li>
+      </ul>
+
+      <h3>Tabulky modelu</h3>
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Tabulka</th><th>K čemu slouží</th></tr></thead>
+        <tbody>
+          <tr><td><code>FactInternetSales</code></td><td>hlavní faktová tabulka (internetové tržby)</td></tr>
+          <tr><td><code>FactResellerSales</code></td><td>tržby přes prodejce (volitelně pro rozšíření úkolů)</td></tr>
+          <tr><td><code>DimProduct</code>, <code>DimCustomer</code>, <code>DimDate</code>, <code>DimGeography</code>, <code>DimSalesTerritory</code></td><td>dimenze</td></tr>
+          <tr><td><code>DimEmployee</code></td><td>zaměstnanci, potřebujete ji pro úkol 4 (OLS)</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Workshop předpokládá Power BI Desktop s načteným modelem Adventure Works DW 2019. Databázi najdete mezi ukázkovými databázemi Microsoftu (<a href="https://learn.microsoft.com/sql/samples/adventureworks-install-configure" target="_blank" rel="noopener">AdventureWorks sample databases</a>). Pro úkoly 1 a 4 potřebujete Tabular Editor.</div></div>
+
+      <h3>Příprava: datumová tabulka a základní míry</h3>
+      <p>Než začnete, ověřte dvě věci, na kterých stojí všechny další úkoly:</p>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Označte DimDate jako tabulku kalendářních dat</strong>Faktová tabulka je s <code>DimDate</code> spojená přes celočíselný klíč (<code>OrderDateKey</code> → <code>DateKey</code>). Aby časové funkce počítaly správně, označte <code>DimDate</code> jako tabulku kalendářních dat se sloupcem <code>FullDateAlternateKey</code> (viz GOC644, <a href="kapitola_07_cas.html#sec-vlastni">kapitola 7.2</a>).</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Vytvořte explicitní míry</strong>Calculation group i parametr polí pracují s mírami. Sloupec přetažený do vizuálu (implicitní míra) calculation group neovlivní.</div></div>
+      <div class="code-block" data-title="Základní míry v tabulce FactInternetSales"><pre>
+Sales Amount =
+SUM ( FactInternetSales[SalesAmount] )
+
+Quantity =
+SUM ( FactInternetSales[OrderQuantity] )
+
+Profit =
+[Sales Amount] - SUM ( FactInternetSales[TotalProductCost] )
+</pre></div>
+    </div>
+
+    <!-- 7.2 -->
+    <div class="section" id="sec-ukol-cg" data-toc="Úkol 1: Calculation group">
+      <div class="section-header"><div class="section-num">7.2</div><h2>Úkol 1: Calculation group pro časové srovnání</h2></div>
+      <p><strong>Zadání:</strong> Vytvořte calculation group <code>TimeIntelligence</code> se sloupcem <code>Period</code> a třemi položkami:</p>
+      <ul>
+        <li><strong>Current</strong> – míra beze změny,</li>
+        <li><strong>Previous Year</strong> – stejné období o rok dříve,</li>
+        <li><strong>YoY %</strong> – meziroční změna v procentech, formátovaná jako procenta.</li>
+      </ul>
+      <p>Ověření: matice s roky a měsíci v řádcích, sloupcem <code>Period</code> ve sloupcích a mírou <code>[Sales Amount]</code> v hodnotách. Zkuste do matice dát i <code>[Profit]</code> – položky musí fungovat pro libovolnou míru.</p>
+      <p>Látka: <a href="goc6441_02_dynamicke.html">GOC6441, téma 2</a> (calculation groups), <a href="kapitola_07_cas.html#sec-sply">kapitola 7.9</a> (SPLY a meziroční změna).</p>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Nápověda</div>
+        <div class="collapsible-body">
+          <ul>
+            <li>Položka calculation group neodkazuje na konkrétní míru, ale na <code>SELECTEDMEASURE ()</code>.</li>
+            <li>Pro posun o rok použijte <code>DATEADD</code> nebo <code>SAMEPERIODLASTYEAR</code> nad sloupcem <code>DimDate[FullDateAlternateKey]</code>.</li>
+            <li><strong>Calculation group se ve vizuálu „neprojevuje“?</strong> Do vizuálu musíte přidat sloupec <code>Period</code> (do sloupců matice nebo do průřezu). Teprve pak se uplatní položky Current, Previous Year a YoY %.</li>
+            <li>Procentní formát se u položky nastavuje vlastností <em>Format String Expression</em>, ne u míry.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Řešení</div>
+        <div class="collapsible-body">
+          <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Připojte Tabular Editor k modelu</strong>Spusťte Tabular Editor z karty <em>Externí nástroje</em> v Power BI Desktopu. Připojí se rovnou k otevřenému modelu.</div></div>
+          <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Vytvořte calculation group</strong>Pravým tlačítkem na složku <em>Tables</em> → <em>Create</em> → <em>Calculation Group</em> (Alt+7). Pojmenujte ji <code>TimeIntelligence</code>.</div></div>
+          <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Přejmenujte sloupec</strong>Calculation group má automaticky jeden sloupec (výchozí název <em>Name</em>). Přejmenujte ho na <code>Period</code>.</div></div>
+          <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Přidejte položky</strong>Pravým tlačítkem na <code>TimeIntelligence</code> → <em>Create</em> → <em>Calculation Item</em>. Postupně vytvořte tři položky s výrazy níže.</div></div>
+
+          <div class="code-block" data-title="Položka Current"><pre>
+SELECTEDMEASURE ()
+</pre></div>
+          <div class="code-block" data-title="Položka Previous Year"><pre>
+CALCULATE (
+    SELECTEDMEASURE (),
+    DATEADD ( DimDate[FullDateAlternateKey], -1, YEAR )
+)
+</pre></div>
+          <div class="code-block" data-title="Položka YoY %"><pre>
+VAR CurrentValue = SELECTEDMEASURE ()
+VAR PriorValue =
+    CALCULATE (
+        SELECTEDMEASURE (),
+        DATEADD ( DimDate[FullDateAlternateKey], -1, YEAR )
+    )
+RETURN
+    -- bez podmínky by rok bez dat ukázal −100 %
+    IF (
+        NOT ISBLANK ( CurrentValue ) &amp;&amp; NOT ISBLANK ( PriorValue ),
+        DIVIDE ( CurrentValue - PriorValue, PriorValue )
+    )
+</pre></div>
+
+          <div class="step"><div class="step-num">5</div><div class="step-content"><strong>Nastavte formát</strong>U položky YoY % vyplňte vlastnost <em>Format String Expression</em>. Je to výraz DAX, proto formát patří do uvozovek: <code>"0.00%"</code>. Ostatní položky si ponechají formát původní míry.</div></div>
+          <div class="step"><div class="step-num">6</div><div class="step-content"><strong>Uložte změny do modelu</strong>V Tabular Editoru připojeném k Desktopu stačí <em>Save</em> (Ctrl+S), změny se zapíšou do otevřeného modelu. Poté v Desktopu obnovte (<em>Refresh</em>) calculation group, aby se načetly její položky.</div></div>
+
+          <div class="callout info"><div class="callout-icon">ℹ️</div><div>Calculation group jde vytvořit i přímo v Power BI Desktopu v zobrazení modelu (tlačítko <em>Calculation group</em>), viz <a href="goc6441_02_dynamicke.html#sec-calc-groups">téma 2.3</a>. Desktop přitom zapne vlastnost <em>Discourage implicit measures</em>, takže sloupce už se ve vizuálech samy nesčítají a potřebujete explicitní míry ze 7.1.</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7.3 -->
+    <div class="section" id="sec-ukol-fp" data-toc="Úkol 2: Parametry polí">
+      <div class="section-header"><div class="section-num">7.3</div><h2>Úkol 2: Parametry polí pro dynamické metriky</h2></div>
+      <p><strong>Zadání:</strong> Vytvořte parametr polí <code>Metric Selector</code>, kterým si uživatel v průřezu vybere metriku <code>[Sales Amount]</code>, <code>[Profit]</code> nebo <code>[Quantity]</code>. Spojnicový graf podle měsíců pak zobrazí vybranou metriku.</p>
+      <p>Ověření: vyfiltrujte jeden měsíc (např. červenec 2013) a v průřezu přepínejte metriky. Hodnota ve vizuálu se změní, filtr na datum zůstane. Pro pokročilé: dejte <code>Metric Selector</code> do hodnot matice z úkolu 1 – calculation group funguje i nad parametrem polí.</p>
+      <p>Látka: <a href="goc6441_02_dynamicke.html">GOC6441, téma 2</a> (dynamické míry a field parameters).</p>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Nápověda</div>
+        <div class="collapsible-body">
+          <ul>
+            <li>Parametr polí se vytváří v Desktopu: <em>Modelování › Nový parametr › Pole</em>.</li>
+            <li>Výsledkem není míra, ale <strong>počítaná tabulka</strong>. Její sloupec patří jak do průřezu, tak do vizuálu (do hodnot nebo na osu).</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Řešení</div>
+        <div class="collapsible-body">
+          <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Vytvořte parametr polí</strong><em>Modelování › Nový parametr › Pole</em>. Jako název zadejte <code>Metric Selector</code>.</div></div>
+          <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Vyberte metriky</strong>Zaškrtněte míry <code>Sales Amount</code>, <code>Profit</code> a <code>Quantity</code>. Pořadí v seznamu určuje pořadí v průřezu. Volbu <em>Přidat průřez na tuto stránku</em> nechte zapnutou.</div></div>
+          <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Podívejte se na vzniklou tabulku</strong>Power BI vytvoří počítanou tabulku. Každý řádek je jedna volba: zobrazovaný název, odkaz na pole přes <code>NAMEOF</code> a pořadí.</div></div>
+          <div class="code-block" data-title="Počítaná tabulka, kterou vytvoří Desktop"><pre>
+Metric Selector = {
+    ( "Sales Amount", NAMEOF ( 'FactInternetSales'[Sales Amount] ), 0 ),
+    ( "Profit", NAMEOF ( 'FactInternetSales'[Profit] ), 1 ),
+    ( "Quantity", NAMEOF ( 'FactInternetSales'[Quantity] ), 2 )
+}
+</pre></div>
+          <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Použijte parametr ve vizuálu</strong>Do spojnicového grafu dejte na osu <code>DimDate[CalendarYear]</code> a měsíc, do hodnot sloupec <code>Metric Selector</code>. Průřez nad stejným sloupcem pak určuje, která míra se zobrazí. Když v průřezu vyberete víc metrik, graf ukáže všechny vybrané.</div></div>
+          <div class="callout key"><div class="callout-icon">🔑</div><div>Na rozdíl od dynamické míry se <code>SWITCH</code> parametr polí mění celé pole ve vizuálu, včetně jeho formátu a názvu v legendě. Míra s <code>SWITCH</code> má jeden formát pro všechny větve.</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7.4 -->
+    <div class="section" id="sec-ukol-opt" data-toc="Úkol 3: Optimalizace">
+      <div class="section-header"><div class="section-num">7.4</div><h2>Úkol 3: Optimalizace pomalé míry <span class="badge-adv">Pokročilé</span></h2></div>
+      <p><strong>Scénář:</strong> Míra vrací součet tržeb jen za 100 produktů s nejvyšší ceníkovou cenou. Je napsaná iterací přes vybrané produkty:</p>
+      <div class="code-block" data-title="Výchozí (pomalejší) míra"><pre>
+Sales Top100 Products Slow =
+SUMX (
+    TOPN ( 100, DimProduct, DimProduct[ListPrice], DESC ),
+    CALCULATE ( SUM ( FactInternetSales[SalesAmount] ) )
+)
+-- CALCULATE uvnitř SUMX: pro každý ze 100 produktů proběhne přechod kontextu
+-- a vlastní výpočet tržeb, FE pak mezivýsledky sčítá
+</pre></div>
+      <p><strong>Zadání:</strong></p>
+      <ol>
+        <li>Změřte míru v Analyzátoru výkonu a v DAX Studiu (Server Timings): kolik času připadá na Formula Engine a kolik na Storage Engine, kolik dotazů do SE proběhlo.</li>
+        <li>Přepište míru tak, aby se výběr produktů předal jako filtr a odpadla iterace.</li>
+        <li>Ověřte, že obě míry vracejí stejný výsledek, a porovnejte měření.</li>
+      </ol>
+      <p>Látka: <a href="goc6441_05_ladeni.html">GOC6441, téma 5</a> (ladění pomalých měr), <a href="goc6441_04_vertipaq.html">téma 4</a> (Storage a Formula Engine), GOC644, <a href="kapitola_08_optimalizace.html#sec-analyzator-prace">kapitola 8.2</a> a <a href="kapitola_08_optimalizace.html#sec-fe-se">kapitola 8.6</a>.</p>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Nápověda</div>
+        <div class="collapsible-body">
+          <ul>
+            <li><code>TOPN</code> vrací tabulku. Tabulku můžete předat přímo do <code>CALCULATE</code> jako filtr.</li>
+            <li>Před každým měřením vyčistěte v DAX Studiu mezipaměť (<em>Clear Cache</em>), jinak druhé spuštění vyjde nereálně rychle.</li>
+            <li>Adventure Works má jen několik set produktů, rozdíl v čase proto může být malý. Sledujte hlavně počet dotazů do SE a podíl FE na celkovém čase.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Řešení</div>
+        <div class="collapsible-body">
+          <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Změřte výchozí míru</strong><em>Optimalizace</em> (případně <em>Zobrazení</em>) › <em>Analyzátor výkonu</em> › <em>Spustit záznam</em> a obnovte vizuál s mírou. Zaznamenejte dobu dotazu DAX.</div></div>
+          <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Rozbor v DAX Studiu</strong>U vizuálu zvolte <em>Kopírovat dotaz</em>, vložte ho do DAX Studia, zapněte <em>Server Timings</em>, vyčistěte mezipaměť a dotaz spusťte. Uvidíte rozdělení času mezi FE a SE a jednotlivé dotazy xmSQL.</div></div>
+          <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Přepište míru bez iterace</strong>Tabulku z <code>TOPN</code> předejte do <code>CALCULATE</code> jako filtr. Engine pak sečte tržby za všechny vybrané produkty najednou.</div></div>
+          <div class="code-block" data-title="Optimalizovaná míra"><pre>
+Sales Top100 Products Fast =
+CALCULATE (
+    SUM ( FactInternetSales[SalesAmount] ),
+    TOPN ( 100, DimProduct, DimProduct[ListPrice], DESC )
+)
+-- TOPN jako filtr CALCULATE: žádná iterace ani přechod kontextu pro každý produkt
+</pre></div>
+          <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Ověřte výsledek a výkon</strong>Dejte obě míry vedle sebe do tabulky (např. podle kategorie produktu): čísla musí být stejná, protože součet tržeb je aditivní. Pak změřte novou míru stejným postupem a porovnejte dobu i počet dotazů do SE.</div></div>
+
+          <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Shodné ceny.</strong> Když má víc produktů stejnou cenu jako stý produkt, <code>TOPN</code> vrátí všechny a produktů je víc než 100. Pokud potřebujete přesně 100, přidejte do <code>TOPN</code> další kritérium řazení, např. <code>DimProduct[ProductKey]</code>.</div></div>
+
+          <div class="callout key"><div class="callout-icon">🔑</div><div><strong>Alternativa pro opakované použití:</strong> pokud se výběr nemá měnit podle průřezů, spočítejte ho jednou při obnově jako počítaný sloupec v <code>DimProduct</code> a míra pak jen filtruje podle něj. Pozor: sloupec je statický a nereaguje na průřezy, kdežto ve verzi s <code>TOPN</code> se 100 produktů vybírá v aktuálním kontextu filtru (např. uvnitř kategorie).</div></div>
+          <div class="code-block" data-title="Počítaný sloupec v DimProduct a míra nad ním"><pre>
+IsTop100 =
+RANKX ( ALL ( DimProduct ), DimProduct[ListPrice], , DESC ) &lt;= 100
+
+Sales Top100 Products Column =
+CALCULATE ( [Sales Amount], DimProduct[IsTop100] = TRUE () )
+</pre></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7.5 -->
+    <div class="section" id="sec-ukol-sec" data-toc="Úkol 4: RLS a OLS">
+      <div class="section-header"><div class="section-num">7.5</div><h2>Úkol 4: Zabezpečení RLS a OLS</h2></div>
+      <p><strong>Zadání:</strong></p>
+      <ol>
+        <li><strong>RLS:</strong> Vytvořte roli <code>Sales Manager</code>, ve které přihlášený uživatel uvidí jen tržby ze zemí, které má přidělené. Přidělení zemí uložte do mapovací tabulky <code>SecurityTerritory</code> (sloupce <code>Login</code> a <code>SalesTerritoryCountry</code>), kterou si vytvoříte např. přes <em>Zadat data</em>.</li>
+        <li><strong>OLS:</strong> Vytvořte roli <code>Finance_ReadOnly</code>, která vidí všechna data kromě sloupce <code>DimEmployee[BaseRate]</code> (hodinová mzdová sazba).</li>
+        <li>Obě role otestujte přes <em>Zobrazit jako</em> a připravte model k publikování.</li>
+      </ol>
+      <p>Látka: GOC644, <a href="kapitola_09_zabezpeceni.html">kapitola 9</a>: <a href="kapitola_09_zabezpeceni.html#sec-mapovani">9.4</a> (mapovací tabulka), <a href="kapitola_09_zabezpeceni.html#sec-testovani">9.5</a> (testování a nasazení), OLS v <a href="goc6441_02_dynamicke.html">GOC6441, téma 2</a>.</p>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Nápověda</div>
+        <div class="collapsible-body">
+          <ul>
+            <li>Filtr role nemůže porovnávat zemi přímo s <code>USERPRINCIPALNAME ()</code> – funkce vrací přihlašovací jméno (např. <code>anna@firma.cz</code>), ne název země. Zemi musíte dohledat v mapovací tabulce.</li>
+            <li>Mapovací tabulku nemusíte spojovat relací. Stačí filtr na <code>DimSalesTerritory</code> s operátorem <code>IN</code> a <code>CALCULATETABLE</code>.</li>
+            <li>OLS se v Power BI Desktopu nenastavuje, potřebujete Tabular Editor.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Řešení</div>
+        <div class="collapsible-body">
+          <h3>Row Level Security: manažer vidí jen své země</h3>
+          <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Mapovací tabulka</strong>Vytvořte tabulku <code>SecurityTerritory</code> s řádky typu <code>anna@firma.cz | France</code>, <code>petr@firma.cz | Germany</code>, <code>petr@firma.cz | France</code>. Hodnoty zemí musí přesně odpovídat <code>DimSalesTerritory[SalesTerritoryCountry]</code>. Tabulku v modelu skryjte.</div></div>
+          <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Vytvořte roli</strong><em>Modelování › Spravovat role › Nová</em>, název <code>Sales Manager</code>. Vyberte tabulku <code>DimSalesTerritory</code> a zadejte filtr v DAX:</div></div>
+          <div class="code-block" data-title="Filtr role Sales Manager na tabulce DimSalesTerritory"><pre>
+DimSalesTerritory[SalesTerritoryCountry] IN
+    CALCULATETABLE (
+        VALUES ( SecurityTerritory[SalesTerritoryCountry] ),
+        SecurityTerritory[Login] = USERPRINCIPALNAME ()
+    )
+</pre></div>
+          <p>Filtr se z <code>DimSalesTerritory</code> šíří relací přes <code>SalesTerritoryKey</code> do <code>FactInternetSales</code>. Nového manažera přidáte řádkem do mapovací tabulky, role se nemění.</p>
+          <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Otestujte roli</strong><em>Modelování › Zobrazit jako</em>, zaškrtněte roli <code>Sales Manager</code> a <em>Jiný uživatel</em> s hodnotou <code>petr@firma.cz</code>. Sestava ukáže jen Německo a Francii.</div></div>
+
+          <h3>Object Level Security: Finance nevidí mzdovou sazbu</h3>
+          <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Vytvořte roli v Tabular Editoru</strong>Připojte Tabular Editor k modelu, pravým tlačítkem na <em>Roles</em> → <em>Create</em> → <em>Role</em>, název <code>Finance_ReadOnly</code>. Vlastnost <em>Model Permission</em> nechte <em>Read</em>.</div></div>
+          <div class="step"><div class="step-num">5</div><div class="step-content"><strong>Zakažte sloupec</strong>Vyberte sloupec <code>DimEmployee[BaseRate]</code>, ve vlastnostech rozbalte <em>Object Level Security</em> a u role <code>Finance_ReadOnly</code> nastavte oprávnění <em>None</em>. Změny uložte (Ctrl+S).</div></div>
+          <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Skrytí není zabezpečení.</strong> Vlastnost <code>Is Hidden</code> sloupec jen schová ze seznamu polí, data jsou dál dostupná přes DAX dotazy. Skutečné OLS vyžaduje oprávnění <em>None</em> v roli.</div></div>
+          <div class="step"><div class="step-num">6</div><div class="step-content"><strong>Otestujte a publikujte</strong>V Desktopu přes <em>Zobrazit jako</em> s rolí <code>Finance_ReadOnly</code> ověřte, že vizuál se sloupcem <code>BaseRate</code> skončí chybou. Model pak publikujte z Desktopu a v Power BI Service přiřaďte uživatele a skupiny do rolí (<em>Zabezpečení</em> sémantického modelu).</div></div>
+
+          <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Omezení OLS:</strong> Míry a další objekty, které odkazují na zakázaný sloupec, přestanou pro danou roli fungovat (vizuál skončí chybou). Návrh modelu proto plánujte předem. Uživatel navíc nesmí být zároveň v roli s RLS a v jiné roli s OLS – takovou kombinaci Power BI odmítne chybou. Když potřebujete obojí, nastavte RLS i OLS v jedné roli.</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7.6 -->
+    <div class="section" id="sec-kurz" data-toc="Shrnutí kurzu">
+      <div class="section-header"><div class="section-num">7.6</div><h2>Shrnutí kurzu GOC6441</h2></div>
+      <h3>Co jsme se naučili</h3>
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Téma</th><th>Obsah</th></tr></thead>
+        <tbody>
+          <tr><td><a href="goc6441_01_opakovani.html">1. Opakování</a></td><td>relace, kontexty, sloupce vs. míry vs. tabulky, výpočty vizuálu</td></tr>
+          <tr><td><a href="goc6441_02_dynamicke.html">2. Dynamické reporty</a></td><td>dynamické míry (<code>SWITCH</code>), calculation groups, parametry polí, časové výpočty, OLS</td></tr>
+          <tr><td><a href="goc6441_03_dotazy.html">3. DAX jako dotazovací jazyk</a></td><td><code>EVALUATE</code>, <code>SUMMARIZECOLUMNS</code>, stránkované sestavy, DAX Studio</td></tr>
+          <tr><td><a href="goc6441_04_vertipaq.html">4. VertiPaq</a></td><td>sloupcové úložiště, komprese, Storage a Formula Engine, datové typy</td></tr>
+          <tr><td><a href="goc6441_05_ladeni.html">5. Ladění měr</a></td><td>Analyzátor výkonu, Server Timings, optimalizační vzory, proměnné</td></tr>
+          <tr><td><a href="goc6441_06_rezimy.html">6. Režimy připojení</a></td><td>Import, DirectQuery, Live connection, složené modely</td></tr>
+          <tr><td>7. Workshop</td><td>praktické použití na reálném modelu</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Kam pokračovat dál</h3>
+      <ul>
+        <li><strong>Jazyk M (Power Query):</strong> hlubší porozumění přípravě dat před modelem.</li>
+        <li><strong>Pokročilé vzory DAX:</strong> semiaditivní míry, složitější časové výpočty, analýza „co když“.</li>
+        <li><strong>Kapacity Premium / Fabric:</strong> přírůstková aktualizace, agregace, koncový bod XMLA.</li>
+        <li><strong>Stránkované sestavy:</strong> pokud pracujete s SSRS nebo stránkovanými sestavami Power BI.</li>
+        <li><strong>Analysis Services Tabular:</strong> SSAS se v provozu liší od Power BI, ale principy DAX jsou stejné.</li>
+      </ul>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div><strong>Gratulujeme!</strong> Absolvovali jste kurz GOC6441. Máte pokročilé znalosti DAX, optimalizace, zabezpečení a volby architektury modelu – a můžete stavět řešení BI pro celou firmu.</div></div>
+    </div>
+
+    <!-- Ověření -->
+    <div class="section" id="sec-overeni" data-toc="Ověřte si">
+      <div class="section-header"><div class="section-num">✔</div><h2>Ověřte si</h2></div>
+
+      <div class="quiz">
+        <div class="quiz-q">1. Do matice s calculation group přetáhnete sloupec <code>SalesAmount</code> místo míry <code>[Sales Amount]</code>. Co se stane?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Calculation group působí jen na explicitní míry. Po jejím vytvoření je navíc zapnutá vlastnost <em>Discourage implicit measures</em>, takže sloupec se ve vizuálu sám nesečte. Do hodnot patří míra.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">2. Jaký objekt vznikne v modelu, když vytvoříte parametr polí?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Počítaná tabulka. Každý řádek obsahuje zobrazovaný název, odkaz na pole přes <code>NAMEOF</code> a pořadí. Nevzniká žádná míra se <code>SWITCH</code>, ve vizuálu se mění celé pole včetně formátu.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">3. Proč vracejí míry <code>Sales Top100 Products Slow</code> a <code>Fast</code> stejný výsledek a kdy může „top 100“ obsahovat víc než 100 produktů?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Součet tržeb je aditivní: sečíst tržby každého produktu zvlášť je totéž jako sečíst tržby všech vybraných produktů najednou. Obě míry navíc vyhodnocují <code>TOPN</code> ve stejném kontextu filtru. Víc než 100 produktů vrátí <code>TOPN</code> při shodě ceny na hranici výběru.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">4. Stačí citlivý sloupec v modelu nastavit jako skrytý?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Ne. Skrytý sloupec zmizí jen ze seznamu polí, dotazem DAX (např. z DAX Studia nebo Excelu) se k němu uživatel dostane. Zabezpečení zajistí až OLS s oprávněním <em>None</em> v roli.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">5. Proč filtr role <code>[SalesTerritoryCountry] = USERPRINCIPALNAME ()</code> nefunguje?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><code>USERPRINCIPALNAME ()</code> vrací přihlašovací jméno uživatele (např. <code>anna@firma.cz</code>), které se nikdy nebude rovnat názvu země. Role by nevrátila žádné řádky. Přidělení zemí uživatelům patří do mapovací tabulky.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">6. Uživatel je členem role <code>Sales Manager</code> (RLS) i role <code>Finance_ReadOnly</code> (OLS). Co se stane?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Power BI kombinaci RLS z jedné role a OLS z jiné role nepovolí a dotazy skončí chybou. Pokud má uživatel podléhat oběma omezením, nastavte RLS i OLS v jedné roli.</div>
+      </div>
+    </div>
+
+    <div class="collapsible">
+      <div class="collapsible-header">Kam dál – doporučené zdroje</div>
+      <div class="collapsible-body">
+        <ul>
+          <li><a href="https://www.sqlbi.com/" target="_blank" rel="noopener">SQLBI</a> – články a vzory DAX od Marca Russa a Alberta Ferrariho</li>
+          <li><a href="https://dax.guide/" target="_blank" rel="noopener">DAX Guide</a> – reference všech funkcí DAX</li>
+          <li><a href="https://community.fabric.microsoft.com/" target="_blank" rel="noopener">Microsoft Fabric Community</a> – fórum pro otázky k Power BI</li>
+          <li><a href="https://tabulareditor.com/" target="_blank" rel="noopener">Tabular Editor</a> – nástroj pro správu modelu, aktivní komunita</li>
+          <li><a href="https://learn.microsoft.com/power-bi/transform-model/calculation-groups" target="_blank" rel="noopener">Microsoft Learn: Calculation groups</a> a <a href="https://learn.microsoft.com/power-bi/create-reports/power-bi-field-parameters" target="_blank" rel="noopener">Field parameters</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="summary">
+      <h3>Shrnutí</h3>
+      <ul>
+        <li>Calculation group se <code>SELECTEDMEASURE ()</code> dá jedno srovnání (PY, YoY %) všem mírám najednou. Potřebuje explicitní míry a označenou datumovou tabulku.</li>
+        <li>Parametr polí je počítaná tabulka s odkazy <code>NAMEOF</code>. Jeho sloupec dáte do vizuálu i do průřezu.</li>
+        <li>Iterace s přechodem kontextu pro každý řádek často nahradíte filtrem v <code>CALCULATE</code>. Před měřením čistěte mezipaměť a porovnávejte FE, SE a počet dotazů.</li>
+        <li>Dynamické RLS stavte na mapovací tabulce a <code>USERPRINCIPALNAME ()</code>, nikdy neporovnávejte login přímo s hodnotou dimenze.</li>
+        <li>Citlivé sloupce chraňte přes OLS (oprávnění <em>None</em>), skrytí sloupce není zabezpečení. RLS a OLS pro jednoho uživatele patří do jedné role.</li>
+      </ul>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

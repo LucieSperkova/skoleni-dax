@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Kontext a proměnné — GOC644</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu kapitol, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">Téma 4 / 10</div>
+      <h1>Kontext a proměnné</h1>
+      <div class="hero-subtitle">Proč jedna míra vrací v každé buňce jiné číslo: kontext filtru, kontext řádku, jak spolu fungují a jak výpočet zpřehlední proměnné.</div>
+      <div class="hero-meta"><span>⏱ cca 45–60 minut</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>Po této kapitole budete umět</h3>
+      <ul>
+        <li>vysvětlit, z čeho se skládá kontext výpočtu,</li>
+        <li>určit, které filtry v sestavě ovlivňují konkrétní buňku vizuálu,</li>
+        <li>poznat, kde vzniká kontext řádku a proč v míře nejde přímo násobit sloupce,</li>
+        <li>zapsat míru s proměnnými <code>VAR … RETURN</code> a vědět, kdy se proměnná vyhodnotí.</li>
+      </ul>
+    </div>
+
+    <!-- 4.1 -->
+    <div class="section" id="sec-vyhodnoceni" data-toc="Vyhodnocování kontextu">
+      <div class="section-header"><div class="section-num">4.1</div><h2>Vyhodnocování kontextu</h2></div>
+      <p class="lead">Kontext výpočtu (<em>execution context</em>) tvoří <strong>kontext filtru</strong> a <strong>kontext řádku</strong>. Výsledek každého vzorce v DAX závisí na obou.</p>
+      <p>Vezměme jednoduchou míru, která sečte tržbu za všechny řádky objednávek:</p>
+
+      <div class="code-block"><pre>
+Sales Amount =
+SUMX ( Orders, Orders[Quantity] * Orders[Price] )
+</pre></div>
+
+      <p>Na samostatné kartě ukáže míra celkovou částku <strong>1 242 534,61</strong>. Když ji dáme do tabulky vedle sloupce <code>Color</code>, vrátí v každém řádku jiné číslo. Vzorec se přitom nezměnil, změnil se jen kontext.</p>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Color</th><th class="n">Sales Amount</th></tr></thead>
+        <tbody>
+          <tr><td>Black</td><td class="n">237 661,68</td></tr>
+          <tr><td>Blue</td><td class="n">67 248,53</td></tr>
+          <tr><td>Red</td><td class="n">39 724,10</td></tr>
+          <tr><td>Silver</td><td class="n">242 215,50</td></tr>
+          <tr><td>White</td><td class="n">334 293,11</td></tr>
+          <tr><td colspan="2" style="color:var(--faint)">… a dalších 11 barev</td></tr>
+          <tr class="total"><td>Celkem</td><td class="n">1 242 534,61</td></tr>
+        </tbody>
+      </table></div>
+
+      <figure class="figure narrow">
+        <img src="img/s064.png" alt="Karta se Sales Amount 1 242 534,61 a vedle ní tabulka Sales Amount podle všech 16 barev s celkem 1 242 534,61" loading="lazy" width="512" height="543">
+        <figcaption>Stejná míra na kartě a v tabulce: řádky jsou rozřezané podle barvy, Celkem se rovná hodnotě na kartě.</figcaption>
+      </figure>
+
+      <h3>Co se děje v každé buňce</h3>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Jedna míra, různé výsledky</strong>Míra je jen jedna. Tabulka ji vyhodnotí znovu pro každý řádek a pro řádek Celkem.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Filtr vybere podmnožinu dat</strong>Pro buňku „Red“ se z tabulky Orders odstraní všechny řádky s jinou barvou.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Výpočet proběhne jen nad zbylými řádky</strong>SUMX projde řádky, které zůstaly, a sečte <code>Quantity × Price</code>.</div></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Míra neví, ve kterém vizuálu je. Dostane jen množinu řádků, kterou jí kontext nechá, a nad ní počítá.</div></div>
+    </div>
+
+    <!-- 4.2 -->
+    <div class="section" id="sec-filtr" data-toc="Kontext filtru">
+      <div class="section-header"><div class="section-num">4.2</div><h2>Kontext filtru</h2></div>
+      <p>Kontext filtru určuje, <strong>které řádky</strong> vstupují do výpočtu. V sestavě Power BI ho skládá pět zdrojů:</p>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Panel filtrů</strong>Filtry na úrovni vizuálu, stránky a celé sestavy.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Průřezy</strong>Výběr hodnot v průřezu (sliceru) na stránce.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Řádky, sloupce a osy vizuálu</strong>Každá buňka matice nebo bod grafu má vlastní kombinaci hodnot.</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Jiný vizuál</strong>Kliknutím na sloupec grafu se křížově filtrují ostatní vizuály na stránce.</div></div>
+      <div class="step"><div class="step-num">5</div><div class="step-content"><strong>Vzorec DAX</strong>Funkce <code>FILTER</code> a hlavně <code>CALCULATE</code> umí kontext filtru uvnitř výpočtu změnit (viz kapitola 5).</div></div>
+
+      <figure class="figure">
+        <img src="img/s065.png" alt="Stránka sestavy s průřezem Category, maticí barev a kategorií a panelem Filtry; čísla 1 až 3 označují panel filtrů, průřez a řádky a sloupce matice" loading="lazy" width="974" height="587">
+        <figcaption>Odkud se berou filtry: (1) panel Filtry, (2) průřez Category, (3) řádky a sloupce matice.</figcaption>
+      </figure>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Nejprve se vyhodnotí filtry a teprve potom proběhne výpočet. Pro míru neexistuje nic, co filtry vyřadily.</div></div>
+    </div>
+
+    <!-- 4.3 -->
+    <div class="section" id="sec-filtr-praxe" data-toc="Kontext filtru v praxi">
+      <div class="section-header"><div class="section-num">4.3</div><h2>Kontext filtru v praxi</h2></div>
+      <p>Malý příklad s osmi řádky ukazuje, jak se jednotlivé filtry skládají. Projděte záložky postupně:</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">1 · Všechna data</button>
+          <button class="tab-btn" type="button">2 · Průřez Channel = Internet</button>
+          <button class="tab-btn" type="button">3 · Řádky a sloupce matice</button>
+        </div>
+
+        <div class="tab-panel">
+          <p>Tabulka Orders má 8 řádků a celkové množství 245. Průřez ji nefiltruje.</p>
+          <div class="table-wrap"><table>
+            <thead><tr><th>City</th><th>Channel</th><th>Color</th><th>Size</th><th class="n">Quantity</th><th class="n">Price</th></tr></thead>
+            <tbody>
+              <tr><td>Paris</td><td>Store</td><td>Red</td><td>Large</td><td class="n">1</td><td class="n">15</td></tr>
+              <tr><td>Paris</td><td>Store</td><td>Red</td><td>Small</td><td class="n">2</td><td class="n">13</td></tr>
+              <tr><td>Torino</td><td>Store</td><td>Green</td><td>Large</td><td class="n">4</td><td class="n">11</td></tr>
+              <tr><td>New York</td><td>Store</td><td>Green</td><td>Small</td><td class="n">8</td><td class="n">9</td></tr>
+              <tr><td></td><td>Internet</td><td>Red</td><td>Large</td><td class="n">16</td><td class="n">7</td></tr>
+              <tr><td></td><td>Internet</td><td>Red</td><td>Small</td><td class="n">22</td><td class="n">5</td></tr>
+              <tr><td></td><td>Internet</td><td>Green</td><td>Large</td><td class="n">64</td><td class="n">3</td></tr>
+              <tr><td></td><td>Internet</td><td>Green</td><td>Small</td><td class="n">128</td><td class="n">1</td></tr>
+              <tr class="total"><td>Celkem</td><td></td><td></td><td></td><td class="n">245</td><td></td></tr>
+            </tbody>
+          </table></div>
+        </div>
+
+        <div class="tab-panel">
+          <p>Po výběru <strong>Internet</strong> v průřezu zbudou pro všechny vizuály na stránce jen 4 řádky. Ostatní řádky jako by v modelu nebyly.</p>
+          <div class="table-wrap"><table>
+            <thead><tr><th>City</th><th>Channel</th><th>Color</th><th>Size</th><th class="n">Quantity</th><th class="n">Price</th></tr></thead>
+            <tbody>
+              <tr class="dim"><td>Paris</td><td>Store</td><td>Red</td><td>Large</td><td class="n">1</td><td class="n">15</td></tr>
+              <tr class="dim"><td>Paris</td><td>Store</td><td>Red</td><td>Small</td><td class="n">2</td><td class="n">13</td></tr>
+              <tr class="dim"><td>Torino</td><td>Store</td><td>Green</td><td>Large</td><td class="n">4</td><td class="n">11</td></tr>
+              <tr class="dim"><td>New York</td><td>Store</td><td>Green</td><td>Small</td><td class="n">8</td><td class="n">9</td></tr>
+              <tr><td></td><td>Internet</td><td>Red</td><td>Large</td><td class="n">16</td><td class="n">7</td></tr>
+              <tr><td></td><td>Internet</td><td>Red</td><td>Small</td><td class="n">22</td><td class="n">5</td></tr>
+              <tr><td></td><td>Internet</td><td>Green</td><td>Large</td><td class="n">64</td><td class="n">3</td></tr>
+              <tr><td></td><td>Internet</td><td>Green</td><td>Small</td><td class="n">128</td><td class="n">1</td></tr>
+              <tr class="total"><td>Celkem</td><td></td><td></td><td></td><td class="n">230</td><td></td></tr>
+            </tbody>
+          </table></div>
+        </div>
+
+        <div class="tab-panel">
+          <p>Matice má barvu (<code>Color</code>) na řádcích a velikost (<code>Size</code>) ve sloupcích. Každá buňka tak přidá k průřezu ještě dva filtry. Buňka <strong>Green + Large</strong> vidí jediný řádek, a proto ukazuje 64.</p>
+          <div class="table-wrap"><table class="compact">
+            <thead><tr><th>Color</th><th class="n">Large</th><th class="n">Small</th><th class="n">Celkem</th></tr></thead>
+            <tbody>
+              <tr><td>Green</td><td class="n" style="background:var(--orange-soft);font-weight:700">64</td><td class="n">128</td><td class="n">192</td></tr>
+              <tr><td>Red</td><td class="n">16</td><td class="n">22</td><td class="n">38</td></tr>
+              <tr class="total"><td>Celkem</td><td class="n">80</td><td class="n">150</td><td class="n">230</td></tr>
+            </tbody>
+          </table></div>
+          <p class="table-caption">Součet Quantity, průřez Channel = Internet.</p>
+        </div>
+      </div>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 790 300" role="img" aria-labelledby="dg-k05-prurez">
+          <title id="dg-k05-prurez">Tabulka Orders s osmi řádky: průřez Channel = Internet ponechá čtyři řádky Internet (oranžově), řádky Store jsou šedé. Matice součtu Quantity podle Color a Size: Green 64 a 128, Red 16 a 22, celkem 230; buňka Green + Large vidí jediný řádek s hodnotou 64.</title>
+          <defs><marker id="dg-k05-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <text class="t-head" x="20" y="22">Orders</text>
+          <rect class="box-navy" x="20" y="32" width="390" height="26"/>
+          <text class="t-light" x="28" y="50">City</text>
+          <text class="t-light" x="118" y="50">Channel</text>
+          <text class="t-light" x="203" y="50">Color</text>
+          <text class="t-light" x="273" y="50">Size</text>
+          <text class="t-light" x="402" y="50" text-anchor="end">Quantity</text>
+          <rect class="box-grey" x="20" y="58" width="390" height="24"/>
+          <text class="t-small" x="28" y="75">Paris</text>
+          <text class="t-small" x="118" y="75">Store</text>
+          <text class="t-small" x="203" y="75">Red</text>
+          <text class="t-small" x="273" y="75">Large</text>
+          <text class="t-small" x="402" y="75" text-anchor="end">1</text>
+          <rect class="box-grey" x="20" y="82" width="390" height="24"/>
+          <text class="t-small" x="28" y="99">Paris</text>
+          <text class="t-small" x="118" y="99">Store</text>
+          <text class="t-small" x="203" y="99">Red</text>
+          <text class="t-small" x="273" y="99">Small</text>
+          <text class="t-small" x="402" y="99" text-anchor="end">2</text>
+          <rect class="box-grey" x="20" y="106" width="390" height="24"/>
+          <text class="t-small" x="28" y="123">Torino</text>
+          <text class="t-small" x="118" y="123">Store</text>
+          <text class="t-small" x="203" y="123">Green</text>
+          <text class="t-small" x="273" y="123">Large</text>
+          <text class="t-small" x="402" y="123" text-anchor="end">4</text>
+          <rect class="box-grey" x="20" y="130" width="390" height="24"/>
+          <text class="t-small" x="28" y="147">New York</text>
+          <text class="t-small" x="118" y="147">Store</text>
+          <text class="t-small" x="203" y="147">Green</text>
+          <text class="t-small" x="273" y="147">Small</text>
+          <text class="t-small" x="402" y="147" text-anchor="end">8</text>
+          <rect class="box-fact" x="20" y="154" width="390" height="24"/>
+          <text x="118" y="171">Internet</text>
+          <text x="203" y="171">Red</text>
+          <text x="273" y="171">Large</text>
+          <text x="402" y="171" text-anchor="end">16</text>
+          <rect class="box-fact" x="20" y="178" width="390" height="24"/>
+          <text x="118" y="195">Internet</text>
+          <text x="203" y="195">Red</text>
+          <text x="273" y="195">Small</text>
+          <text x="402" y="195" text-anchor="end">22</text>
+          <rect class="box-fact" x="20" y="202" width="390" height="24"/>
+          <text x="118" y="219">Internet</text>
+          <text x="203" y="219">Green</text>
+          <text x="273" y="219">Large</text>
+          <text x="402" y="219" text-anchor="end">64</text>
+          <rect class="box-fact" x="20" y="226" width="390" height="24"/>
+          <text x="118" y="243">Internet</text>
+          <text x="203" y="243">Green</text>
+          <text x="273" y="243">Small</text>
+          <text x="402" y="243" text-anchor="end">128</text>
+          <rect class="box" x="20" y="250" width="390" height="24"/>
+          <text class="t-head" x="28" y="267">Celkem</text>
+          <text class="t-head" x="402" y="267" text-anchor="end">245</text>
+          <rect class="box-navy" x="330" y="202" width="80" height="24"/>
+          <text class="t-light" x="402" y="219" text-anchor="end">64</text>
+          <rect class="box" x="470" y="32" width="150" height="80" rx="4"/>
+          <text class="t-head" x="482" y="54">Channel</text>
+          <rect class="hl" x="484" y="67" width="12" height="12"/>
+          <text x="504" y="78">Internet</text>
+          <rect class="box" x="484" y="89" width="12" height="12"/>
+          <text x="504" y="100">Store</text>
+          <text class="t-small" x="632" y="78">nechá jen řádky</text>
+          <text class="t-small" x="632" y="94">Internet</text>
+          <text class="t-head" x="470" y="142">Součet Quantity</text>
+          <rect class="box-navy" x="470" y="150" width="300" height="26"/>
+          <text class="t-light" x="478" y="168">Color</text>
+          <text class="t-light" x="612" y="168" text-anchor="end">Large</text>
+          <text class="t-light" x="682" y="168" text-anchor="end">Small</text>
+          <text class="t-light" x="762" y="168" text-anchor="end">Celkem</text>
+          <rect class="box" x="470" y="176" width="300" height="24"/>
+          <text x="478" y="193">Green</text>
+          <text x="612" y="193" text-anchor="end">64</text>
+          <text x="682" y="193" text-anchor="end">128</text>
+          <text x="762" y="193" text-anchor="end">192</text>
+          <rect class="box" x="470" y="200" width="300" height="24"/>
+          <text x="478" y="217">Red</text>
+          <text x="612" y="217" text-anchor="end">16</text>
+          <text x="682" y="217" text-anchor="end">22</text>
+          <text x="762" y="217" text-anchor="end">38</text>
+          <rect class="box" x="470" y="224" width="300" height="24"/>
+          <text class="t-head" x="478" y="241">Celkem</text>
+          <text class="t-head" x="612" y="241" text-anchor="end">80</text>
+          <text class="t-head" x="682" y="241" text-anchor="end">150</text>
+          <text class="t-head" x="762" y="241" text-anchor="end">230</text>
+          <rect class="box-navy" x="550" y="176" width="70" height="24"/>
+          <text class="t-light" x="612" y="193" text-anchor="end">64</text>
+          <rect class="box-navy" x="690" y="224" width="80" height="24"/>
+          <text class="t-light" x="762" y="241" text-anchor="end">230</text>
+          <path class="line-accent" d="M414,202 L462,202" marker-end="url(#dg-k05-arr)"/>
+          <text class="t-small" x="470" y="272">Green + Large: jediný řádek → 64</text>
+          <text class="t-small" x="470" y="290">Celkem: 16 + 22 + 64 + 128 = 230</text>
+        </svg>
+        <figcaption>Průřez nechá jen čtyři řádky Internet (oranžově). Buňka Green + Large dostane jediný řádek (64), Celkem 230 je součet všech čtyř.</figcaption>
+      </figure>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Každá buňka je samostatný výpočet nad řádky, které projdou <em>všemi</em> filtry najednou. Proto je Celkem 16 + 22 + 64 + 128 = 230, a ne 245.</div></div>
+    </div>
+
+    <!-- 4.4 -->
+    <div class="section" id="sec-radek" data-toc="Kontext řádku">
+      <div class="section-header"><div class="section-num">4.4</div><h2>Kontext řádku</h2></div>
+      <p>Kontext řádku je „aktuální řádek“. Jen v něm má zápis <code>Orders[Quantity]</code> jednu konkrétní hodnotu. Vzniká na dvou místech:</p>
+      <ul>
+        <li>v <strong>počítaném sloupci</strong>, kde se vzorec vyhodnotí pro každý řádek tabulky,</li>
+        <li>v <strong>iterátoru</strong> (<code>SUMX</code>, <code>AVERAGEX</code>, <code>FILTER</code> …), který prochází tabulku řádek po řádku.</li>
+      </ul>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Kontext řádku potkáte i v <strong>zabezpečení na úrovni řádků (RLS)</strong>. Výraz filtru role, například <code>Store[Country] = "Czechia"</code>, se vyhodnotí pro každý řádek tabulky zvlášť, podobně jako počítaný sloupec. Řádky, pro které vrátí TRUE, uživatel v roli uvidí, ostatní ne. Více v <a href="kapitola_09_zabezpeceni.html#sec-filtr">kapitole 9</a>.</div></div>
+
+      <div class="code-block"><pre>
+SalesAmount =
+SUMX ( Orders, Orders[Quantity] * Orders[Price] )
+</pre></div>
+
+      <p><code>SUMX</code> vytvoří kontext řádku: pro každý řádek Orders vynásobí <code>Quantity × Price</code> a výsledky nakonec sečte. S průřezem <em>Channel = Internet</em> to vypadá takto:</p>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Color</th><th>Size</th><th class="n">Quantity × Price</th><th class="n">= řádek</th></tr></thead>
+        <tbody>
+          <tr><td>Red</td><td>Large</td><td class="n">16 × 7</td><td class="n">112</td></tr>
+          <tr><td>Red</td><td>Small</td><td class="n">22 × 5</td><td class="n">110</td></tr>
+          <tr><td>Green</td><td>Large</td><td class="n">64 × 3</td><td class="n">192</td></tr>
+          <tr><td>Green</td><td>Small</td><td class="n">128 × 1</td><td class="n">128</td></tr>
+          <tr class="total"><td>Celkem</td><td></td><td></td><td class="n">542</td></tr>
+        </tbody>
+      </table></div>
+      <p>Matice s barvami pak ukáže Green 320 (192 + 128), Red 222 (112 + 110) a celkem 542.</p>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Proč v míře nejde napsat jen <code>Orders[Quantity] * Orders[Price]</code>?</div>
+        <div class="collapsible-body">
+          <p>Míra nemá kontext řádku. Vyhodnocuje se nad celou množinou řádků, kterou nechal kontext filtru, a nemá „aktuální řádek“, ze kterého by vzala jednu hodnotu Quantity. Power BI proto takový zápis odmítne.</p>
+          <p>Sloupce se v míře musí agregovat. Nabízí se <code>SUM ( Orders[Quantity] ) * SUM ( Orders[Price] )</code>, jenže to počítá něco jiného: nad všemi 8 řádky by vyšlo 245 × 64 = 15 680 místo správných 699. Správný výsledek dá iterátor <code>SUMX</code>, který nejdřív násobí po řádcích a teprve potom sčítá.</p>
+        </div>
+      </div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Kontext řádku <strong>nefiltruje</strong> a <strong>nepropaguje se přes relace</strong>. Chcete-li v počítaném sloupci hodnotu z navázané tabulky, potřebujete <code>RELATED</code> nebo <code>RELATEDTABLE</code>.</div></div>
+    </div>
+
+    <!-- 4.5 -->
+    <div class="section" id="sec-spoluprace" data-toc="Kontext filtru a řádku">
+      <div class="section-header"><div class="section-num">4.5</div><h2>Kontext filtru a řádku spolu <span class="badge-adv">Pokročilé</span></h2></div>
+      <p>Oba kontexty fungují zároveň a každý má jinou roli. Kontext filtru určuje, které řádky jsou k dispozici. Kontext řádku je pak prochází jeden po druhém.</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Kontext filtru</h4>
+          <div class="sub">filtruje tabulky, kontext řádku nenahrazuje</div>
+          <ul>
+            <li>Definují ho řádky a sloupce matice, průřezy a filtry v sestavě.</li>
+            <li>Nic jiného do výpočtu nevstupuje.</li>
+            <li>Mohou ho měnit speciální funkce DAX.</li>
+            <li>Šíří se přes relace.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Kontext řádku</h4>
+          <div class="sub">prochází řádky v daném kontextu filtru</div>
+          <ul>
+            <li>Vzniká v počítaném sloupci a v iterátorech (SUMX, AVERAGEX …).</li>
+            <li>Je potřeba k vyhodnocení hodnot sloupců, tedy „aktuálního řádku“.</li>
+            <li>Přes relace se nešíří, potřebuje RELATED / RELATEDTABLE.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div><code>CALCULATE</code> umí převést kontext řádku na kontext filtru (<strong>přechod kontextu</strong>) a kontext filtru měnit, a to i pomocí modifikátorů jako <code>CROSSFILTER</code>. Tomu se věnuje <a href="kapitola_05_calculate.html#sec-prechod">kapitola 5</a>.</div></div>
+    </div>
+
+    <!-- 4.6 -->
+    <div class="section" id="sec-var" data-toc="Proměnné (VAR)">
+      <div class="section-header"><div class="section-num">4.6</div><h2>Proměnné (VAR … RETURN)</h2></div>
+      <p>Proměnná si pod jménem uloží výsledek výrazu, takže ho ve vzorci můžete použít víckrát, aniž byste ho opakovali.</p>
+
+      <div class="code-block"><pre>
+SalesCorrected =
+VAR SalesAmount =
+    SUMX ( Sales, Sales[NetPrice] * Sales[Quantity] )
+RETURN
+    IF (
+        SalesAmount > 1000,
+        SalesAmount * 0.95,
+        SalesAmount * 1.25
+    )
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>VAR</strong>Definice začíná klíčovým slovem VAR.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Název proměnné</strong>Tady <code>SalesAmount</code>. Nesmí obsahovat mezery a nesmí se jmenovat stejně jako tabulka.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Výraz</strong>Co se do proměnné uloží. Může to být jedna hodnota i celá tabulka.</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>RETURN</strong>Samotný výpočet míry, ve kterém se proměnné použijí.</div></div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div><code>SUMX</code> se spočítá jen jednou, i když ho <code>IF</code> použije třikrát.</div></div>
+
+      <h3>Další příklady</h3>
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Marže v %</button>
+          <button class="tab-btn" type="button">Proměnná uvnitř iterátoru</button>
+        </div>
+        <div class="tab-panel">
+          <p>Proměnné na sebe mohou navazovat. Každý mezivýsledek dostane srozumitelné jméno:</p>
+          <div class="code-block"><pre>
+% Margin =
+VAR TotalPrice = SUMX ( Sales, Sales[Quantity] * Sales[Net Price] )
+VAR TotalCost  = SUMX ( Sales, Sales[Quantity] * Sales[Unit Cost] )
+VAR Profit     = TotalPrice - TotalCost
+RETURN
+    DIVIDE ( Profit, TotalPrice )
+</pre></div>
+        </div>
+        <div class="tab-panel">
+          <p>VAR se dá použít i uvnitř iterátoru. Pak se vyhodnotí znovu pro každý řádek, v jeho kontextu řádku:</p>
+          <div class="code-block"><pre>
+Avg Delivery Days =
+AVERAGEX (
+    Sales,
+    VAR OrderDate   = Sales[Order Date]
+    VAR DeliverDate = Sales[Delivery Date]
+    VAR DeltaDays   = DeliverDate - OrderDate
+    RETURN
+        IF ( DeltaDays > 3, DeltaDays )
+)
+</pre></div>
+          <p>Kde je dodání do 3 dnů, vrátí <code>IF</code> bez třetího argumentu BLANK. <code>AVERAGEX</code> prázdné hodnoty přeskočí, takže míra počítá průměr jen ze zpožděných dodávek.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4.7 -->
+    <div class="section" id="sec-var-vlastnosti" data-toc="Vlastnosti proměnných">
+      <div class="section-header"><div class="section-num">4.7</div><h2>Vlastnosti proměnných</h2></div>
+      <ul>
+        <li>Uloží výsledek výrazu, ať je to hodnota, nebo celá tabulka.</li>
+        <li>Spočítá se <strong>jen jednou</strong> pro všechna použití ve výrazu, takže nevznikají opakované poddotazy.</li>
+        <li>Kód je přehlednější, snáz se ladí a rychleji se zpracuje.</li>
+        <li>Je <strong>lokální</strong>, platí jen v míře, kde je definovaná. Míry jsou naopak globální a můžete je použít v dalších výrazech.</li>
+        <li>V jedné míře jich může být několik.</li>
+        <li>Vyhodnocují se postupně, takže když se na sebe odkazují, záleží na pořadí.</li>
+        <li>Spočítají se v kontextu, <strong>kde jsou definované</strong>, ne tam, kde se použijí.</li>
+      </ul>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Proměnná je <strong>hodnota, ne vzorec</strong>. Jakmile se uloží, nic ji už nepřepočítá, ani <code>CALCULATE</code>, ve kterém ji pak použijete.</div></div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Proměnná, nebo míra?</div>
+        <div class="collapsible-body">
+          <p>Míra, na kterou se ve výrazu odkážete třikrát, se může počítat třikrát. Proměnná se spočítá jednou. Pokud mezivýsledek potřebujete jen v jedné míře, uložte ho do proměnné. Pokud ho potřebujete v sestavě nebo v několika mírách, vytvořte samostatnou míru a v ostatních mírách si ji uložte do proměnné.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4.8 -->
+    <div class="section" id="sec-var-chyba" data-toc="Proměnné a nechtěné chování">
+      <div class="section-header"><div class="section-num">4.8</div><h2>Proměnné předejdou nechtěnému chování <span class="badge-adv">Pokročilé</span></h2></div>
+      <p>Míra použitá uvnitř iterátoru (<code>FILTER</code>, <code>SUMX</code> …) se vyhodnotí v kontextu <em>každého řádku</em>, ne v kontextu buňky vizuálu. Ukážeme to na míře pro výpočet od začátku roku s pomocnou mírou:</p>
+
+      <div class="code-block"><pre>
+Current Date = MAX ( 'Date'[Date] )
+</pre></div>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">❌ Špatně: míra uvnitř FILTER</button>
+          <button class="tab-btn" type="button">✅ Správně: hodnota v proměnné</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block bad"><pre>
+YTD Sales WRONG =
+CALCULATE (
+    [Total Sales],
+    FILTER (
+        ALL ( 'Date'[Date] ),
+        YEAR ( 'Date'[Date] ) = YEAR ( [Current Date] )
+            &amp;&amp; 'Date'[Date] &lt;= [Current Date]
+    )
+)
+</pre></div>
+          <p><code>FILTER</code> prochází všechna data a pro každý řádek volá <code>[Current Date]</code>. Volání míry spustí přechod kontextu, takže <code>MAX</code> vrátí datum <em>aktuálního řádku</em>. Obě části podmínky pak platí pro každý řádek, <code>FILTER</code> nechá všechna data a místo YTD vyjde součet za celé období v modelu.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block good"><pre>
+YTD Sales =
+VAR vCurrentDate = [Current Date]
+RETURN
+    CALCULATE (
+        [Total Sales],
+        FILTER (
+            ALL ( 'Date'[Date] ),
+            YEAR ( 'Date'[Date] ) = YEAR ( vCurrentDate )
+                &amp;&amp; 'Date'[Date] &lt;= vCurrentDate
+        )
+    )
+</pre></div>
+          <p>Proměnná se vyhodnotí jednou, ještě před <code>CALCULATE</code>, v původním kontextu filtru buňky. <code>FILTER</code> pak porovnává všechny řádky se stejným, správným datem.</p>
+        </div>
+      </div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>V praxi tenhle výpočet obstará <code>DATESYTD</code> nebo <code>TOTALYTD</code> (kapitola 7). Ruční zápis se ale vyplatí znát, protože se stejný vzor používá i pro výpočty, na které hotová funkce neexistuje.</div></div>
+    </div>
+
+    <!-- Ověření -->
+    <div class="section" id="sec-overeni" data-toc="Ověřte si">
+      <div class="section-header"><div class="section-num">✔</div><h2>Ověřte si</h2></div>
+
+      <div class="quiz">
+        <div class="quiz-q">1. V příkladu z 4.3 je průřez nastaven na Internet. Co ukáže buňka matice Red + Small, když míra počítá Quantity?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><strong>22.</strong> Všemi třemi filtry (Channel = Internet, Color = Red, Size = Small) projde jediný řádek.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">2. Proč <code>SUM ( Orders[Quantity] ) * SUM ( Orders[Price] )</code> nedá stejný výsledek jako SUMX?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Protože nejdřív sečte celé sloupce a teprve potom je vynásobí. SUMX násobí v kontextu řádku po jednotlivých řádcích a teprve pak sčítá. Nad 8 řádky vyjde 15 680 místo 699.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">3. Funguje v počítaném sloupci tabulky Orders zápis <code>Product[Color]</code> bez další funkce?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Nefunguje. Kontext řádku se přes relace nešíří, takže je potřeba <code>RELATED ( Product[Color] )</code>.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">4. Proměnnou definujete před <code>CALCULATE</code> a použijete ji uvnitř něj. Změní CALCULATE její hodnotu?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Nezmění. Proměnná se spočítá tam, kde je definovaná, a dál je to jen uložená hodnota.</div>
+      </div>
+    </div>
+
+    <div class="collapsible">
+      <div class="collapsible-header">Kam dál – doporučené zdroje</div>
+      <div class="collapsible-body">
+        <ul>
+          <li><a href="https://learn.microsoft.com/dax/dax-overview" target="_blank" rel="noopener">Microsoft Learn: Přehled DAX (kontext řádku a filtru)</a></li>
+          <li><a href="https://learn.microsoft.com/dax/var-dax" target="_blank" rel="noopener">Microsoft Learn: VAR</a></li>
+          <li><a href="https://learn.microsoft.com/dax/best-practices/dax-variables" target="_blank" rel="noopener">Microsoft Learn: Proměnné pro lepší vzorce DAX</a></li>
+          <li><a href="https://dax.guide/sumx/" target="_blank" rel="noopener">dax.guide: SUMX</a></li>
+          <li><a href="https://learn.microsoft.com/fabric/security/service-admin-row-level-security" target="_blank" rel="noopener">Microsoft Learn: Zabezpečení na úrovni řádků v Power BI</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout success"><div class="callout-icon">✅</div><div><strong>Procvičte si:</strong> <a href="cviceni_03_calculate.html">Cvičení 3: Kontext a CALCULATE</a> nad databází AdventureWorks DW 2019.</div></div>
+
+    <div class="summary">
+      <h3>Shrnutí</h3>
+      <ul>
+        <li>Kontext výpočtu = kontext filtru + kontext řádku.</li>
+        <li>Kontext filtru vybírá řádky. Skládá se z filtrů, průřezů, os vizuálu, křížového filtrování a vzorce DAX.</li>
+        <li>Kontext řádku je „aktuální řádek“ v počítaném sloupci nebo v iterátoru (po řádcích se vyhodnocuje i filtr role RLS). Nefiltruje a přes relace se nešíří.</li>
+        <li><code>VAR … RETURN</code> spočítá výraz jednou, v kontextu, kde je definovaný. Výsledek je hodnota, ne vzorec.</li>
+      </ul>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

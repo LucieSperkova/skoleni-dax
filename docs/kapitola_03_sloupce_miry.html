@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Počítané sloupce, míry a tabulky — GOC644</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu kapitol, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">Téma 3 / 10</div>
+      <h1>Počítané sloupce, míry a tabulky</h1>
+      <div class="hero-subtitle">Kdy výpočet patří do počítaného sloupce a kdy do míry, jak pracují agregace, počty a iterátory, k čemu jsou počítané tabulky, výpočty vizuálu a jak udržet pořádek v mírách.</div>
+      <div class="hero-meta"><span>⏱ cca 60–75 minut</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>Po této kapitole budete umět</h3>
+      <ul>
+        <li>rozhodnout, zda výpočet patří do počítaného sloupce, nebo do míry,</li>
+        <li>použít agregační funkce i jejich iterační varianty (<code>SUMX</code>, <code>AVERAGEX</code> …) a vysvětlit, proč se liší v součtech,</li>
+        <li>vybrat správnou funkci z rodiny COUNT a nahradit excelové <code>COUNTIF</code> a <code>SUMIF</code>,</li>
+        <li>vytvořit počítanou tabulku a výpočet vizuálu a znát jejich omezení,</li>
+        <li>udržet míry přehledné: tabulka pro míry, jmenné konvence a složky zobrazení.</li>
+      </ul>
+    </div>
+
+    <!-- 3.1 -->
+    <div class="section" id="sec-sloupec-mira" data-toc="Sloupec vs míra">
+      <div class="section-header"><div class="section-num">3.1</div><h2>Počítaný sloupec vs míra</h2></div>
+      <p class="lead">Počítaný sloupec se počítá <strong>řádek po řádku</strong>. Míra po řádcích počítat neumí, pracuje vždy <strong>nad agregací</strong> řádků, které jí nechá kontext filtru.</p>
+      <p>Zisk na jednom řádku prodeje je typický počítaný sloupec: od tržby odečtete náklad a výsledek se uloží ke každému řádku.</p>
+
+      <div class="code-block" data-title="počítaný sloupec"><pre>
+Profit = Sales[Sales] - Sales[Cost]
+</pre></div>
+
+      <p>Marže v procentech je naopak typická míra. Dělí se až součty, ne hodnoty jednotlivých řádků:</p>
+
+      <div class="code-block" data-title="míra"><pre>
+Margin % =
+DIVIDE (
+    SUM ( Sales[Profit] ),
+    SUM ( Sales[Sales] )
+)
+</pre></div>
+
+      <p>Proč na tom záleží, ukazuje malý příklad se čtyřmi řádky. Kdyby se marže spočítala v počítaném sloupci a v řádku Celkem se procenta sečetla, vyšel by nesmysl.</p>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th class="n">Sales</th><th class="n">Cost</th><th class="n">Profit</th><th class="n">Margin %</th></tr></thead>
+        <tbody>
+          <tr><td class="n">20</td><td class="n">10</td><td class="n">10</td><td class="n">50 %</td></tr>
+          <tr><td class="n">15</td><td class="n">12</td><td class="n">3</td><td class="n">20 %</td></tr>
+          <tr><td class="n">10</td><td class="n">8</td><td class="n">2</td><td class="n">20 %</td></tr>
+          <tr><td class="n">16</td><td class="n">12</td><td class="n">4</td><td class="n">25 %</td></tr>
+          <tr class="total"><td class="n">61</td><td class="n">42</td><td class="n">19</td><td class="n">31 %</td></tr>
+        </tbody>
+      </table></div>
+      <p class="table-caption">Součet procent ve sloupci by dal 115 %, což je chyba. Správně je 19 / 61 ≈ 31 %.</p>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Procento ze sumy, ne suma procent. Poměry se dělí až po agregaci, a proto patří do míry.</div></div>
+
+      <h3>Jak spolu sloupce a míry souvisí</h3>
+      <ul>
+        <li>Počítaný sloupec může být vstupem dalšího počítaného sloupce, míra vstupem další míry a sloupec vstupem míry (jako <code>Sales[Profit]</code> v míře výše).</li>
+        <li>Pomocný sloupec není potřeba, pokud ho stejně nakonec jen agregujete. Výpočet po řádcích zvládne přímo iterátor v míře (viz <a href="#sec-iteratory">3.3</a>).</li>
+        <li>Míra se nevyhodnocuje, dokud ji nepoužijete ve vizuálu nebo na ni neklepnete. Vizuály na stránce pak Power BI vykresluje v dávkách.</li>
+      </ul>
+
+      <h3>Míra, která na některé úrovni nemá smysl</h3>
+      <p>Plán prodeje často existuje jen po čtvrtletích. Tabulka <code>Plan</code> má jeden řádek na čtvrtletí a s kalendářem je propojená přes čtvrtletí. Když matici rozbalíte na měsíce, prostý <code>SUM ( Plan[Amount] )</code> ukáže v každém měsíci plán celého čtvrtletí a odchylka pak vyjde nesmyslně. Míra proto na úrovni měsíce vrátí raději prázdnou hodnotu:</p>
+
+      <div class="code-block" data-title="míry"><pre>
+Plan Amount =
+IF (
+    ISINSCOPE ( 'Date'[Month] ),
+    BLANK (),
+    SUM ( Plan[Amount] )
+)
+
+Variance =
+IF (
+    NOT ISBLANK ( [Plan Amount] ),
+    [Sales Amount] - [Plan Amount]
+)
+
+Plan % =
+DIVIDE ( [Sales Amount], [Plan Amount] )
+</pre></div>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Období</th><th class="n">Sales Amount</th><th class="n">Plan Amount</th><th class="n">Variance</th><th class="n">Plan %</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Q1</strong></td><td class="n">310</td><td class="n">300</td><td class="n">10</td><td class="n">103,3 %</td></tr>
+          <tr><td>&nbsp;&nbsp;leden</td><td class="n">90</td><td class="n"></td><td class="n"></td><td class="n"></td></tr>
+          <tr><td>&nbsp;&nbsp;únor</td><td class="n">100</td><td class="n"></td><td class="n"></td><td class="n"></td></tr>
+          <tr><td>&nbsp;&nbsp;březen</td><td class="n">120</td><td class="n"></td><td class="n"></td><td class="n"></td></tr>
+          <tr><td><strong>Q2</strong></td><td class="n">335</td><td class="n">350</td><td class="n">−15</td><td class="n">95,7 %</td></tr>
+          <tr class="total"><td>Celkem</td><td class="n">645</td><td class="n">650</td><td class="n">−5</td><td class="n">99,2 %</td></tr>
+        </tbody>
+      </table></div>
+      <p class="table-caption">Q2 je sbalené. Na úrovni měsíců zůstanou plán, odchylka i plnění prázdné.</p>
+
+      <ul>
+        <li><code>ISINSCOPE ( 'Date'[Month] )</code> je TRUE jen tam, kde vizuál podle měsíce seskupuje. Řádky čtvrtletí a Celkem dostanou plán normálně.</li>
+        <li><code>Variance</code> potřebuje vlastní podmínku: <code>[Sales Amount] - BLANK ()</code> by vrátilo celou tržbu, protože BLANK se v odčítání chová jako nula.</li>
+        <li><code>Plan %</code> podmínku nepotřebuje. <code>DIVIDE</code> s prázdným jmenovatelem vrátí BLANK sám.</li>
+      </ul>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Místo <code>ISINSCOPE</code> se někdy používá <code>HASONEVALUE ( 'Date'[Month] )</code>. Ta ale vrátí TRUE i v řádku čtvrtletí, když uživatel v průřezu vybere jediný měsíc, a plán by zmizel i tam. <code>ISINSCOPE</code> reaguje jen na seskupení ve vizuálu. Podrobněji ji vysvětluje <a href="kapitola_06_hierarchie.html#sec-isfiltered">kapitola 6.2</a>.</div></div>
+    </div>
+
+    <!-- 3.2 -->
+    <div class="section" id="sec-agregace" data-toc="Agregační funkce">
+      <div class="section-header"><div class="section-num">3.2</div><h2>Agregační funkce</h2></div>
+      <p>Agregační funkce shrnou hodnoty <strong>vždy jen jednoho sloupce</strong> do jednoho čísla:</p>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Funkce</th><th>Co vrací</th><th>Datové typy</th></tr></thead>
+        <tbody>
+          <tr><td><code>SUM</code></td><td>součet</td><td>jen čísla</td></tr>
+          <tr><td><code>AVERAGE</code></td><td>průměr</td><td>jen čísla</td></tr>
+          <tr><td><code>MIN</code></td><td>minimum</td><td>čísla, datum i text</td></tr>
+          <tr><td><code>MAX</code></td><td>maximum</td><td>čísla, datum i text</td></tr>
+          <tr><td><code>COUNT</code></td><td>počet neprázdných hodnot</td><td>čísla, datum i text</td></tr>
+        </tbody>
+      </table></div>
+      <p class="table-caption"><code>COUNT</code> je jen jedna z funkcí na počty. Celou rodinu najdete <a href="#sec-count">níže v této sekci</a>.</p>
+
+      <p>Protože argumentem je jeden sloupec, nejde do agregace vložit výraz ze dvou sloupců:</p>
+
+      <div class="code-block good" data-title="jeden sloupec – OK"><pre>
+SUM ( Sales[Price] )
+</pre></div>
+      <div class="code-block bad" data-title="výraz ze dvou sloupců – chyba"><pre>
+SUM ( Sales[Price] / Sales[Cost] )
+</pre></div>
+      <div class="code-block good" data-title="podíl dvou součtů – OK"><pre>
+SUM ( Sales[Price] ) / SUM ( Sales[Cost] )
+</pre></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Podíl součtů není totéž co součet podílů. Pokud opravdu potřebujete výraz spočítat na každém řádku a výsledky pak sečíst, potřebujete iterátor, například <code>SUMX</code>.</div></div>
+
+      <h3>MAX a MIN se dvěma argumenty</h3>
+      <p><code>MAX</code> a <code>MIN</code> mají ještě druhou podobu: místo jednoho sloupce dostanou <strong>dvě hodnoty</strong> a vrátí vyšší (MAX), resp. nižší (MIN) z nich. Nejde o agregaci, ale o porovnání dvou hodnot. V počítaném sloupci, kde existuje kontext řádku, tak můžete porovnat dva sloupce téhož řádku:</p>
+
+      <div class="code-block" data-title="počítaný sloupec"><pre>
+Higher Price =
+MAX (
+    Sales[Amount],
+    Sales[ListPrice]
+)
+</pre></div>
+
+      <p>Stejný výsledek dá podmínka <code>IF</code>. MAX se dvěma argumenty je jen kratší zápis:</p>
+
+      <div class="code-block" data-title="totéž přes IF"><pre>
+Higher Price =
+IF (
+    Sales[Amount] &gt; Sales[ListPrice],
+    Sales[Amount],
+    Sales[ListPrice]
+)
+</pre></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Oba sloupce zde fungují jen díky kontextu řádku počítaného sloupce. Co přesně kontext řádku je, vysvětluje <a href="kapitola_04_kontext.html">kapitola 4</a>.</div></div>
+
+      <h3 id="sec-count">Počítání hodnot: rodina COUNT</h3>
+      <p>Na počty má DAX několik funkcí. Liší se tím, <strong>co</strong> přesně počítají:</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Funkce</th><th>Co počítá</th><th>Vstup</th></tr></thead>
+        <tbody>
+          <tr><td><code>COUNT</code></td><td>neprázdné hodnoty sloupce: čísla, data i text</td><td>sloupec</td></tr>
+          <tr><td><code>COUNTA</code></td><td>všechny neprázdné hodnoty, i TRUE / FALSE</td><td>sloupec</td></tr>
+          <tr><td><code>COUNTBLANK</code></td><td>prázdné hodnoty (BLANK)</td><td>sloupec</td></tr>
+          <tr><td><code>COUNTROWS</code></td><td>řádky tabulky</td><td>tabulka</td></tr>
+          <tr><td><code>DISTINCTCOUNT</code></td><td>jen unikátní hodnoty sloupce</td><td>sloupec</td></tr>
+        </tbody>
+      </table></div>
+
+      <p>V praxi se nejčastěji počítají transakce (řádky prodejní tabulky) a zákazníci (různá čísla zákazníka). Z těchto počtů pak vzniknou průměry na transakci a na zákazníka:</p>
+
+      <div class="code-block"><pre>
+# Sales =
+COUNTROWS ( Sales )
+
+# Customers =
+DISTINCTCOUNT ( Sales[CustomerKey] )
+
+Sales by Transaction =
+DIVIDE ( [Sales Amount], [# Sales] )
+
+Sales by Customer =
+DIVIDE ( [Sales Amount], [# Customers] )
+</pre></div>
+
+      <p>Míra <code># Sales</code> spočítá řádky tabulky Sales, tedy počet prodejních transakcí. Míra <code># Customers</code> spočítá, kolik <em>různých</em> zákazníků nakoupilo. Zákazník s deseti nákupy se započítá jen jednou. Průměry dělí přes <code>DIVIDE</code>, které si poradí s nulovým i prázdným jmenovatelem (viz <a href="kapitola_01_uvod.html">kapitola 1</a>).</p>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Pro jeden sloupec platí <code>COUNTROWS = COUNTA + COUNTBLANK</code>: počet řádků tabulky je součet neprázdných a prázdných hodnot sloupce.</div></div>
+
+      <h3>A kde je COUNTIF a SUMIF?</h3>
+      <p>V Excelu počítáte s podmínkou funkcemi <code>COUNTIF</code> a <code>SUMIF</code>. DAX takové funkce nemá. Podmínku přidáte jako filtr funkce <code>CALCULATE</code> a uvnitř použijete obyčejnou míru:</p>
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Excel</th><th>DAX</th></tr></thead>
+        <tbody>
+          <tr><td><code>COUNTIF ( C:C; "Red" )</code></td><td><code>CALCULATE ( [# Sales], 'Product'[Color] = "Red" )</code></td></tr>
+          <tr><td><code>SUMIF ( C:C; "Red"; F:F )</code></td><td><code>CALCULATE ( [Sales Amount], 'Product'[Color] = "Red" )</code></td></tr>
+        </tbody>
+      </table></div>
+      <div class="code-block"><pre>
+# Red Sales =
+CALCULATE (
+    [# Sales],
+    'Product'[Color] = "Red"
+)
+</pre></div>
+      <p>Míra spočítá prodejní transakce červených produktů. Podmínka se nepíše k jednotlivým buňkám, ale <strong>filtruje celý model</strong>: z dimenze Product dorazí po relaci do tabulky Sales. Jak <code>CALCULATE</code> mění filtry, vysvětluje <a href="kapitola_05_calculate.html">kapitola 5</a>.</p>
+    </div>
+
+    <!-- 3.3 -->
+    <div class="section" id="sec-iteratory" data-toc="Iterátory (funkce X)">
+      <div class="section-header"><div class="section-num">3.3</div><h2>Agregační funkce X (iterátory)</h2></div>
+      <p>Míra nemá kontext řádku. Násobení dvou sloupců proto funguje v počítaném sloupci, ale v míře skončí chybou:</p>
+
+      <div class="code-block bad" data-title="v míře chyba – chybí kontext řádku"><pre>
+Sales[Price] * Sales[Quantity]
+</pre></div>
+
+      <p>Řešením je iterátor. Ten si kontext řádku vytvoří sám: projde tabulku řádek po řádku, na každém spočítá výraz a výsledky nakonec zagreguje.</p>
+
+      <div class="code-block good"><pre>
+Sales Amount =
+SUMX (
+    Sales,
+    Sales[Price] * Sales[Quantity]
+)
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Tabulka k iterování</strong>První parametr určuje řádky, kterými funkce projde.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Výraz pro každý řádek</strong>Uvnitř funkce existuje kontext řádku, takže sloupce mají jednu konkrétní hodnotu. Výsledky všech řádků se pak zagregují.</div></div>
+
+      <p>Každá agregační funkce má svou X variantu: <code>SUMX</code>, <code>AVERAGEX</code>, <code>MINX</code>, <code>MAXX</code>, <code>COUNTX</code>. Liší se jen tím, jak výsledky řádků nakonec zagregují (sečtou, zprůměrují …).</p>
+
+      <h3>Míry stavěné na sobě</h3>
+      <p>Iterátory se dobře kombinují s mírami, které na sebe navazují. Tržbu a náklad spočítáte iterátorem, marži a procento marže už jen z hotových měr:</p>
+
+      <div class="code-block"><pre>
+Sales Amount = SUMX ( Sales, Sales[Quantity] * Sales[Net Price] )
+
+Total Cost = SUMX ( Sales, Sales[Quantity] * Sales[Unit Cost] )
+
+Margin = [Sales Amount] - [Total Cost]
+
+Margin % = [Margin] / [Sales Amount]
+</pre></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Při dělení je bezpečnější <code>DIVIDE ( [Margin], [Sales Amount] )</code>, které si poradí s dělením nulou. Podrobněji v <a href="kapitola_01_uvod.html">kapitole 1</a>.</div></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Iterátor vyhodnotí výraz pro každý řádek zvlášť a teprve potom výsledky sečte (zprůměruje …).</div></div>
+    </div>
+
+    <!-- 3.4 -->
+    <div class="section" id="sec-sumx-sum" data-toc="SUMX vs SUM × SUM">
+      <div class="section-header"><div class="section-num">3.4</div><h2>SUMX vs SUM × SUM</h2></div>
+      <p>Rozdíl mezi iterátorem a součinem dvou agregací je nejlépe vidět na číslech. Tabulka má čtyři řádky s cenou a množstvím:</p>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th class="n">Price</th><th class="n">Quantity</th><th class="n">Price × Quantity</th></tr></thead>
+        <tbody>
+          <tr><td class="n">20</td><td class="n">10</td><td class="n">200</td></tr>
+          <tr><td class="n">15</td><td class="n">12</td><td class="n">180</td></tr>
+          <tr><td class="n">10</td><td class="n">8</td><td class="n">80</td></tr>
+          <tr><td class="n">16</td><td class="n">12</td><td class="n">192</td></tr>
+          <tr class="total"><td class="n">61</td><td class="n">42</td><td class="n">652</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">✅ SUMX = 652</button>
+          <button class="tab-btn" type="button">❌ SUM × SUM = 2 562</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block good"><pre>
+SUMX (
+    Sales,
+    Sales[Price] * Sales[Quantity]
+)
+</pre></div>
+          <p>SUMX vynásobí cenu a množství na každém řádku (200, 180, 80, 192) a teprve tyto součiny sečte: <strong>652</strong>.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block bad"><pre>
+SUM ( Sales[Price] ) * SUM ( Sales[Quantity] )
+</pre></div>
+          <p>Nejdřív se sečtou celé sloupce (61 a 42) a teprve potom se součty vynásobí: 61 × 42 = <strong>2 562</strong>. To žádná skutečná tržba není.</p>
+        </div>
+      </div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Na úrovni jednotlivých řádků vizuálu vyjde agregace i iterátor často stejně. Rozdíl se ukáže až v součtech, kde je řádků víc. Proto chybu snadno přehlédnete.</div></div>
+    </div>
+
+    <!-- 3.5 -->
+    <div class="section" id="sec-kdy" data-toc="Kdy se co počítá">
+      <div class="section-header"><div class="section-num">3.5</div><h2>Počítaný sloupec vs míra: kdy se co počítá</h2></div>
+      <p>Sloupec a míra se liší nejen zápisem, ale i tím, kdy a z čeho se počítají a co spotřebovávají:</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th></th><th>Počítaný sloupec</th><th>Míra</th><th>Počítaná tabulka</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Výpočet</strong></td><td>vždy pro aktuální řádek</td><td>ne po řádcích, ale na úrovni filtrů ve vizuálu ze sloupců a agregací; hodnota je dynamická</td><td>celá tabulka najednou z výrazu, který vrací tabulku</td></tr>
+          <tr><td><strong>Kontext řádku</strong></td><td>má ho automaticky</td><td>nemá, na výraz po řádcích potřebuje iterátor (SUMX)</td><td>nemá; její sloupce se pak chovají jako běžné sloupce</td></tr>
+          <tr><td><strong>Kdy se počítá</strong></td><td>při každé aktualizaci dat, výsledek je uložený v modelu</td><td>na vyžádání při zobrazení vizuálu, výsledek se neukládá</td><td>při každé aktualizaci dat, výsledek je uložený v modelu</td></tr>
+          <tr><td><strong>Spotřebovává</strong></td><td>paměť, může prodloužit aktualizaci</td><td>CPU, může prodloužit vykreslení vizuálu</td><td>paměť, může prodloužit aktualizaci</td></tr>
+          <tr><td><strong>Použití</strong></td><td>filtrování a kategorizace (cenová pásma, věkové skupiny), funkce PATH; lze dát do průřezu</td><td>procenta, poměry, složité agregace; do průřezu dát nelze</td><td>kalendář, pomocné a odpojené tabulky pro průřezy, předpočítané přehledy (viz <a href="#sec-tabulky">3.7</a>)</td></tr>
+        </tbody>
+      </table></div>
+      <div class="callout key"><div class="callout-icon">🔑</div><div><strong>Jak se rozhodnout:</strong> potřebujete hodnotu u každého řádku tabulky, třeba pro průřez nebo kategorii? Počítaný sloupec. Má se číslo měnit podle filtrů v sestavě? Míra. Potřebujete celou novou tabulku, například kalendář nebo seznam hodnot pro průřez? Počítaná tabulka.</div></div>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Počítaný sloupec dává smysl</h4>
+          <div class="sub">když potřebujete hodnotu na řádku</div>
+          <ul>
+            <li>Hodnotou chcete filtrovat nebo ji dát do průřezu či na osu.</li>
+            <li>Sloupec má nízkou kardinalitu (málo různých hodnot), takže se v modelu dobře komprimuje.</li>
+            <li>Potřebujete funkce, které pracují po řádcích, například PATH (<a href="kapitola_06_hierarchie.html">kapitola 6</a>).</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Míra je lepší volba</h4>
+          <div class="sub">když hodnotu jen agregujete</div>
+          <ul>
+            <li>Místo pomocného sloupce a nad ním SUM napište rovnou <code>SUMX</code>.</li>
+            <li><code>SUMX</code> nad jedním sloupcem je výkonově totéž co <code>SUM</code>.</li>
+            <li>Poměry a procenta musí reagovat na filtry, takže do sloupce nepatří.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Počítanými sloupci si můžete nevědomky vyrobit cyklickou závislost, například při relacích M:N (<a href="kapitola_02_model.html">kapitola 2</a>).</div></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div><strong>Rozhodovací pravidlo.</strong> Potřebujete-li hodnotu pro každý řádek tabulky, podle které budete filtrovat nebo seskupovat, použijte počítaný sloupec. Má-li se výsledek agregovat a přepočítat podle filtrů ve vizuálu a v průřezech, použijte míru. Potřebujete-li celou referenční nebo pomocnou tabulku (kalendář, seznam pásem, parametry), použijte počítanou tabulku (<a href="#sec-tabulky">3.7</a>).</div></div>
+    </div>
+
+    <!-- 3.6 -->
+    <div class="section" id="sec-zapis" data-toc="Zápis a typy">
+      <div class="section-header"><div class="section-num">3.6</div><h2>Počítaný sloupec vs míra: zápis a typy</h2></div>
+
+      <h3>Jak se na ně odkazovat</h3>
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Sloupec</h4>
+          <div class="sub">vždy s názvem tabulky</div>
+          <div class="code-block"><pre>
+Tabulka[Sloupec]
+'Tabulka s mezerami'[Sloupec]
+</pre></div>
+        </div>
+        <div class="compare-card alt">
+          <h4>Míra</h4>
+          <div class="sub">bez názvu tabulky</div>
+          <div class="code-block"><pre>
+[Míra]
+-- míry držte ve vlastní tabulce
+</pre></div>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Sloupce pište vždy s tabulkou, míry bez ní. V kódu pak na první pohled poznáte, co je co. Pomůže i editor: když v řádku vzorců napíšete samotnou <code>[</code>, nabídne vám jen míry.</div></div>
+
+      <h3>Počítaný sloupec, nebo raději Power Query?</h3>
+      <p>Sloupec, který jde spočítat už v Power Query, se v modelu komprimuje lépe než počítaný sloupec v DAX. Výpočet v Power Query ale může prodloužit načítání dat. Vyplatí se proto zvážit, kde je výpočet výhodnější:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Výpočet</th><th>Kam patří</th><th>Proč</th></tr></thead>
+        <tbody>
+          <tr><td>z hodnot jednoho řádku (rozdíl dvou sloupců, kategorie podle ceny, spojení textů)</td><td>Power Query, případně už zdroj</td><td>sloupec se lépe komprimuje a model ho nemusí přepočítávat</td></tr>
+          <tr><td>dohledání z jiné tabulky u velkých dat</td><td>Power Query (sloučení dotazů)</td><td>u milionů řádků obvykle rychlejší a úspornější</td></tr>
+          <tr><td>potřebuje model: relace, souhrn z jiné tabulky, pořadí přes celou tabulku, <code>PATH</code></td><td>počítaný sloupec v DAX</td><td>Power Query relace modelu nezná, v DAX je to jeden řádek kódu</td></tr>
+          <tr><td>má reagovat na průřezy a filtry v sestavě</td><td><strong>míra</strong></td><td>počítaný sloupec ani Power Query na filtry nereagují</td></tr>
+        </tbody>
+      </table></div>
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Počítaný sloupec není dynamický.</strong> Spočítá se při aktualizaci dat stejně jako sloupec z Power Query a na průřezy nereaguje. Má-li se výsledek měnit podle výběru v sestavě, musí to být míra.</div></div>
+
+      <h3>Implicitní a explicitní míry</h3>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Implicitní míra</strong>Vznikne sama, když sloupec přetáhnete do vizuálu jako hodnotu. Typ agregace (součet, průměr …) můžete ve vizuálu změnit, ale v dalším výpočtu ji použít nejde.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Explicitní míra</strong>Definujete ji kódem DAX. Má jméno, formát a dá se použít v dalších mírách.</div></div>
+
+      <h3>Podmínky v míře</h3>
+      <p>Funkce <code>IF</code> a <code>SWITCH</code> (viz <a href="kapitola_01_uvod.html#sec-if">kapitola 1.13</a>) píšete v míře stejně jako ve sloupci. Ve sloupci se podmínka vyhodnotí pro každý řádek, v míře pro každou buňku vizuálu a obvykle testuje výsledek jiné míry nebo stav vizuálu. Příkladem jsou míry <code>Plan Amount</code> a <code>Variance</code> v <a href="#sec-sloupec-mira">3.1</a>, které na úrovni měsíců vracejí prázdnou hodnotu.</p>
+    </div>
+
+    <!-- 3.7 -->
+    <div class="section" id="sec-tabulky" data-toc="Počítané tabulky">
+      <div class="section-header"><div class="section-num">3.7</div><h2>Počítané tabulky</h2></div>
+      <p>Počítaná tabulka je tabulka vytvořená vzorcem DAX (<em>Modelování › Nová tabulka</em>). Spočítá se při aktualizaci dat a uloží se do modelu.</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Kalendář</button>
+          <button class="tab-btn" type="button">Druhá role dimenze</button>
+          <button class="tab-btn" type="button">Předpočítaný souhrn</button>
+          <button class="tab-btn" type="button">Seznam hodnot</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+Date =
+CALENDARAUTO ()
+</pre></div>
+          <p>Kalendář s jedním řádkem pro každý den. Datumovou tabulkou se podrobně zabývá <a href="kapitola_07_cas.html">kapitola 7</a>.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+'Delivery Date' =
+'Date'
+</pre></div>
+          <p>Kopie kalendáře pro druhou roli téže dimenze, třeba když fakta mají datum objednávky i datum dodání a každé potřebujete navázat na vlastní kalendář.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+Sales by Category =
+SUMMARIZECOLUMNS (
+    'Product'[Category],
+    "Sales", [Sales Amount]
+)
+</pre></div>
+          <p>Tabulka s tržbou za každou kategorii. Čísla se spočítají při aktualizaci a dál se nemění.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+Cities =
+DISTINCT ( Customer[City] )
+</pre></div>
+          <p>Jednosloupcová tabulka s každým městem jednou. Hodí se jako pomocná tabulka pro průřez nebo jako základ dimenze, kterou ve zdroji nemáte.</p>
+        </div>
+      </div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Kdy se počítá</strong>Při aktualizaci dat. Na průřezy ani filtry ve vizuálu nereaguje.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Typické využití</strong>Kalendář, druhá role dimenze, pomocné a parametrické tabulky.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Omezení</strong>Zabírá paměť stejně jako importovaná data. V čistém DirectQuery modelu ji nevytvoříte.</div></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Počítané tabulky vytváří i samo Power BI: parametry citlivostní analýzy (funkce <code>GENERATESERIES</code>) a parametry polí (funkce <code>NAMEOF</code>).</div></div>
+
+      <h3>Spojování a porovnání tabulek</h3>
+      <p>Z existujících tabulek můžete novou tabulku poskládat čtyřmi funkcemi:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Funkce</th><th>Co vrátí</th><th>Typické použití</th></tr></thead>
+        <tbody>
+          <tr><td><code>UNION</code></td><td>řádky obou tabulek pod sebou, včetně duplicit</td><td>spojení plánu z více zdrojů, seznam ze dvou tabulek</td></tr>
+          <tr><td><code>EXCEPT</code></td><td>řádky první tabulky, které ve druhé nejsou</td><td>ztracení zákazníci, chybějící záznamy</td></tr>
+          <tr><td><code>INTERSECT</code></td><td>řádky, které jsou v obou tabulkách</td><td>zákazníci, kteří zůstali</td></tr>
+          <tr><td><code>CROSSJOIN</code></td><td>každý řádek první tabulky s každým řádkem druhé</td><td>šablona všech kombinací, třeba kategorie × rok pro plán</td></tr>
+        </tbody>
+      </table></div>
+      <p><code>UNION</code>, <code>EXCEPT</code> a <code>INTERSECT</code> pracují s tabulkami se stejným počtem sloupců a porovnávají je jako množiny.</p>
+      <p>Příklad: v roce 2025 nakoupili zákazníci A, B, C a D, v roce 2026 zákazníci B, D a E.</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">UNION: všichni</button>
+          <button class="tab-btn" type="button">EXCEPT: odešli</button>
+          <button class="tab-btn" type="button">INTERSECT: zůstali</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block" data-title="počítaná tabulka"><pre>
+All Customers =
+DISTINCT (
+    UNION (
+        CALCULATETABLE ( VALUES ( Sales[CustomerKey] ), 'Date'[Year] = 2025 ),
+        CALCULATETABLE ( VALUES ( Sales[CustomerKey] ), 'Date'[Year] = 2026 )
+    )
+)
+</pre></div>
+          <p>Výsledek: <strong>A, B, C, D a E</strong>, kdokoli nakoupil v aspoň jednom roce. Samotný <code>UNION</code> by vrátil A, B, C, D, B, D, E: duplicity neodstraňuje, proto je obalený funkcí <code>DISTINCT</code>.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block" data-title="počítaná tabulka"><pre>
+Lost Customers =
+EXCEPT (
+    CALCULATETABLE ( VALUES ( Sales[CustomerKey] ), 'Date'[Year] = 2025 ),
+    CALCULATETABLE ( VALUES ( Sales[CustomerKey] ), 'Date'[Year] = 2026 )
+)
+</pre></div>
+          <p>Výsledek: <strong>A a C</strong>. Nakoupili v roce 2025, ale v roce 2026 už ne. Na pořadí argumentů záleží: s prohozenými tabulkami by vyšel nový zákazník E.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block" data-title="počítaná tabulka"><pre>
+Retained Customers =
+INTERSECT (
+    CALCULATETABLE ( VALUES ( Sales[CustomerKey] ), 'Date'[Year] = 2025 ),
+    CALCULATETABLE ( VALUES ( Sales[CustomerKey] ), 'Date'[Year] = 2026 )
+)
+</pre></div>
+          <p>Výsledek: <strong>B a D</strong>, zákazníci, kteří nakoupili v obou letech.</p>
+        </div>
+      </div>
+
+      <ul>
+        <li>Sloupce se párují podle pořadí, ne podle názvu. Výsledek přebírá názvy sloupců z první tabulky.</li>
+        <li><code>CROSSJOIN</code> naopak tabulky nepárují: <code>CROSSJOIN ( VALUES ( 'Product'[Category] ), VALUES ( 'Date'[Year] ) )</code> vrátí každou kategorii s každým rokem. U velkých tabulek počet řádků rychle roste (součin počtů řádků).</li>
+        <li>Stejný výraz můžete použít i v míře, například <code>COUNTROWS ( EXCEPT ( … ) )</code> pro počet ztracených zákazníků. Na rozdíl od počítané tabulky pak počet reaguje na průřezy, třeba na region.</li>
+      </ul>
+    </div>
+
+    <!-- 3.8 -->
+    <div class="section" id="sec-vizual" data-toc="Výpočty vizuálu">
+      <div class="section-header"><div class="section-num">3.8</div><h2>Výpočty vizuálu (visual calculations) <span class="badge-adv">Pokročilé</span></h2></div>
+      <p class="lead">Výpočet vizuálu je DAX zapsaný přímo ve vizuálu. Počítá nad tím, co vizuál zobrazuje, bez kontextu filtru a bez relací modelu.</p>
+
+      <div class="code-block"><pre>
+Running sum =
+RUNNINGSUM ( [Sales Amount] )
+
+Moving average =
+MOVINGAVERAGE ( [Sales Amount], 3 )
+
+Versus previous =
+[Sales Amount] - PREVIOUS ( [Sales Amount] )
+
+Percent of parent =
+DIVIDE (
+    [Sales Amount],
+    COLLAPSE ( [Sales Amount], ROWS )
+)
+</pre></div>
+
+      <p>Průběžný součet, klouzavý průměr za tři položky, rozdíl proti předchozímu řádku a podíl na nadřazené úrovni. Ve vizuálu jsou to krátké vzorce, jako míra by to byly výrazně delší konstrukce s <code>CALCULATE</code>.</p>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Uložený ve vizuálu, ne v modelu</strong>Použité pole musí být ve vizuálu. Jiný vizuál výpočet nevidí.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Počítá nad agregovanými daty</strong>Pracuje s hodnotami, které vizuál už má, a bývá proto často rychlejší než stejná míra.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Zná strukturu vizuálu</strong>Osy ROWS a COLUMNS, předchozí a další řádek, nadřazenou úroveň.</div></div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div>Vzorec nemusíte psát sami. Šablony (Průběžný součet, Klouzavý průměr, Procento z nadřazené …) ho napíšou za vás.</div></div>
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Výpočet, který potřebujete ve více vizuálech, patří do míry.</div></div>
+
+      <h3>Další funkce: pořadí, posun a okno</h3>
+      <p>Kromě šablon můžete ve výpočtu vizuálu použít i okenní funkce DAX. Místo tabulky jim stačí předat osu vizuálu (<code>ROWS</code>, <code>COLUMNS</code>), nebo ji vynechat a použije se první osa.</p>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Funkce</th><th>Co vrací</th><th>Příklad ve výpočtu vizuálu</th></tr></thead>
+        <tbody>
+          <tr><td><code>RANK</code></td><td>pořadí řádku podle zadaného řazení, shody řeší <code>SKIP</code> nebo <code>DENSE</code></td><td><code>RANK ( DENSE, ORDERBY ( [Sales Amount], DESC ) )</code></td></tr>
+          <tr><td><code>ROWNUMBER</code></td><td>jedinečné pořadové číslo i při shodách (řádky se stejnou hodnotou dostanou různá čísla)</td><td><code>ROWNUMBER ( ORDERBY ( [Sales Amount], DESC ) )</code></td></tr>
+          <tr><td><code>INDEX</code></td><td>řádek na pevné pozici (1 = první, −1 = poslední); zkratky <code>FIRST</code> a <code>LAST</code></td><td><code>[Sales Amount] - FIRST ( [Sales Amount] )</code></td></tr>
+          <tr><td><code>PREVIOUS</code>, <code>NEXT</code></td><td>hodnotu z předchozího, resp. dalšího řádku osy</td><td><code>PREVIOUS ( [Sales Amount] )</code></td></tr>
+          <tr><td><code>OFFSET</code></td><td>řádek posunutý o zadaný počet pozic; obecnější podoba PREVIOUS a NEXT</td><td><code>CALCULATE ( SUM ( [Sales Amount] ), OFFSET ( -12, ROWS ) )</code></td></tr>
+          <tr><td><code>WINDOW</code></td><td>rozsah řádků od–do; staví na něm <code>RUNNINGSUM</code> i <code>MOVINGAVERAGE</code></td><td><code>SUMX ( WINDOW ( -2, REL, 0, REL, ROWS ), [Sales Amount] )</code></td></tr>
+        </tbody>
+      </table></div>
+      <p class="table-caption">Funkce RANK, ROWNUMBER, INDEX, OFFSET a WINDOW fungují i v mírách, tam ale musíte zadat tabulku a řazení. PREVIOUS, NEXT, FIRST a LAST jsou jen pro výpočty vizuálu.</p>
+
+      <p>Dva příklady pro tabulku s měsíci na řádcích. Pořadí měsíce podle tržby a součet za poslední tři měsíce (aktuální a dva předchozí):</p>
+
+      <div class="code-block" data-title="výpočty vizuálu"><pre>
+Sales Rank =
+RANK ( DENSE, ORDERBY ( [Sales Amount], DESC ) )
+
+Sales Last 3 Months =
+SUMX (
+    WINDOW ( -2, REL, 0, REL, ROWS ),
+    [Sales Amount]
+)
+</pre></div>
+
+      <h3>Meziměsíční změna v % (MoM %)</h3>
+      <p>Rozdíl proti předchozímu měsíci vydělený předchozím měsícem. Hodnotu z předchozího řádku si uložíte do proměnné a dělíte přes <code>DIVIDE</code>, které si poradí i s prvním řádkem, kde předchozí hodnota chybí:</p>
+
+      <div class="code-block" data-title="výpočet vizuálu"><pre>
+MoM % =
+VAR PrevSales = PREVIOUS ( [Sales Amount] )
+RETURN
+    DIVIDE ( [Sales Amount] - PrevSales, PrevSales )
+</pre></div>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Měsíc</th><th class="n">Sales Amount</th><th class="n">PREVIOUS</th><th class="n">MoM %</th></tr></thead>
+        <tbody>
+          <tr><td>leden</td><td class="n">120</td><td class="n"></td><td class="n"></td></tr>
+          <tr><td>únor</td><td class="n">150</td><td class="n">120</td><td class="n" style="color:#2E7D32;font-weight:700">25,0 %</td></tr>
+          <tr><td>březen</td><td class="n">135</td><td class="n">150</td><td class="n" style="color:#C62828;font-weight:700">−10,0 %</td></tr>
+          <tr><td>duben</td><td class="n">162</td><td class="n">135</td><td class="n" style="color:#2E7D32;font-weight:700">20,0 %</td></tr>
+        </tbody>
+      </table></div>
+      <p class="table-caption">Únor: (150 − 120) / 120 = 25 %. Březen: (135 − 150) / 150 = −10 %. V lednu předchozí měsíc není, DIVIDE vrátí BLANK.</p>
+
+      <h3>Podmíněné formátování z výpočtu vizuálu</h3>
+      <p>Barvu v tabulce výše určuje další výpočet vizuálu, který vrací kód barvy jako text:</p>
+
+      <div class="code-block" data-title="výpočet vizuálu"><pre>
+MoM Color =
+VAR PrevSales = PREVIOUS ( [Sales Amount] )
+RETURN
+    SWITCH (
+        TRUE (),
+        ISBLANK ( PrevSales ), BLANK (),
+        [Sales Amount] &gt;= PrevSales, "#2E7D32",
+        "#C62828"
+    )
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Datový typ Text</strong>V editoru výpočtů vizuálu otevřete ve formátování <em>Vlastnosti › Formát dat</em>, vyberte výpočet a nastavte datový typ i formát na Text.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Skrýt</strong>Ikonou oka výpočet ve vizuálu skryjte. Dál ho vizuál zná, jen ho nezobrazuje.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Použít v podmíněném formátování</strong>U sloupce MoM % zvolte <em>Podmíněné formátování › Barva písma</em> (nebo pozadí), styl formátu <em>Hodnota pole</em> a jako pole vyberte <code>MoM Color</code>.</div></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div><strong>Proč ne míra?</strong> Míra se počítá pro každou buňku zvlášť, jen v jejím kontextu filtru. Pojem „předchozí řádek ve vizuálu“ nezná. Předchozí měsíc by si musela dopočítat přes kalendář (<code>DATEADD</code>, <a href="kapitola_07_cas.html">kapitola 7</a>), a když tabulku seřadíte třeba podle tržby, předchozí řádek pro ni neexistuje vůbec. Výpočet vizuálu naopak pracuje nad hotovou tabulkou vizuálu v pořadí, v jakém ji vidíte. Podobá se okenním funkcím v SQL (<code>LAG</code>, <code>ROW_NUMBER () OVER ( ORDER BY … )</code>).</div></div>
+    </div>
+
+    <!-- 3.9 -->
+    <div class="section" id="sec-rychle" data-toc="Rychlé míry">
+      <div class="section-header"><div class="section-num">3.9</div><h2>Rychlé míry</h2></div>
+      <p>Rychlé míry (<em>quick measures</em>) jsou předpřipravené výpočty v DAX, které vytvoříte bez psaní kódu.</p>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Vyberete výpočet</strong>Ze seznamu kategorií: agregace podle kategorie (průměr, rozptyl, maximum, minimum), filtry (filtrovaná hodnota, rozdíl a procentní rozdíl od ní), Time Intelligence (součet od začátku roku, čtvrtletí a měsíce, meziroční, mezičtvrtletní a meziměsíční změna, klouzavý průměr), součty (průběžný součet) a další.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Přetáhnete pole</strong>Do připravených políček přetáhnete míru a sloupce z tabulek, například <em>Základní hodnota</em> = Sales Amount a <em>Datum</em> = Date.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Další úpravy už jen v kódu</strong>Vznikne běžná míra s kódem DAX. Když ji chcete změnit, upravujete už kód.</div></div>
+
+      <div class="figure-row">
+        <figure class="figure">
+          <img src="img/s048_a.png" alt="Dialog Quick measures se seznamem výpočtů: agregace podle kategorie, filtry, Time Intelligence a součty" loading="lazy" width="431" height="598">
+          <figcaption>Nabídka výpočtů rozdělená do kategorií.</figcaption>
+        </figure>
+        <figure class="figure">
+          <img src="img/s048_b.png" alt="Políčka Základní hodnota (Sales Amount) a Datum (Date) se žlutým upozorněním na podporované hierarchie dat" loading="lazy" width="402" height="268">
+          <figcaption>Po výběru výpočtu se do políček přetáhnou pole; u Time Intelligence se může objevit upozornění na hierarchii dat.</figcaption>
+        </figure>
+      </div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Výpočty Time Intelligence potřebují automatickou hierarchii data, nebo tabulku označenou jako kalendářní (jinak Power BI zobrazí upozornění jako na obrázku výše). V DirectQuery je rychlé míry nenabízí.</div></div>
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Rychlé míry ne vždy dělají, co čekáte. Bez znalosti DAX výsledek nezkontrolujete.</div></div>
+    </div>
+
+    <!-- 3.10 -->
+    <div class="section" id="sec-sprava" data-toc="Správa měr">
+      <div class="section-header"><div class="section-num">3.10</div><h2>Správa měr</h2></div>
+      <p>V modelu se brzy nahromadí desítky měr. Aby se v nich dalo vyznat, vyplatí se zavést tři zvyky:</p>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Samostatná tabulka pro míry (_Measures)</strong>Vytvořte prázdnou tabulku přes <em>Zadat data</em> a přesuňte do ní míry. Po přesunu první míry smažte jediný sloupec tabulky. Tabulka pak dostane ikonu kalkulačky a přesune se na začátek seznamu polí.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Jmenné konvence</strong>Například <code>#</code> pro počty a <code>%</code> pro poměry, takže už z názvu poznáte, co míra vrací.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Složky zobrazení</strong>Míry se stejným určením seskupte do složek (Finance, Forecast, Datumové …). Složky mohou mít podsložky a jedna míra může být i ve více složkách, například <code>Složka1\Podsložka1;Složka2\Podsložka2</code>. Mezi složkami míry přesunete přetažením v zobrazení modelu.</div></div>
+
+      <figure class="figure narrow">
+        <img src="img/s049.png" alt="Seznam polí s tabulkou Metriky (ikona kalkulačky) a složkami BAGS, CAP, Datumové, Finance, Forecast, Info, MTOW a MVT; složka CAP je rozbalená" loading="lazy" width="435" height="768">
+        <figcaption>Tabulka s mírami má ikonu kalkulačky a míry jsou v ní roztříděné do složek podle určení.</figcaption>
+      </figure>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div>Tabulka s mírami, srozumitelné názvy a složky pomohou hlavně tomu, kdo bude s modelem pracovat po vás.</div></div>
+    </div>
+
+    <!-- Ověření -->
+    <div class="section" id="sec-overeni" data-toc="Ověřte si">
+      <div class="section-header"><div class="section-num">✔</div><h2>Ověřte si</h2></div>
+
+      <div class="quiz">
+        <div class="quiz-q">1. V příkladu z 3.1 mají řádky marži 50 %, 20 %, 20 % a 25 %. Proč řádek Celkem ukazuje 31 %, a ne 115 %?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Míra počítá procento ze součtů: 19 / 61 ≈ 31 %. Sečíst procenta jednotlivých řádků (115 %) nedává smysl, proto poměry patří do míry, ne do počítaného sloupce.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">2. Co vrátí <code>SUM ( Sales[Price] ) * SUM ( Sales[Quantity] )</code> nad tabulkou z 3.4 a proč je to špatně?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><strong>2 562</strong> (61 × 42). Nejdřív sečte sloupce a pak vynásobí součty. Správná tržba je 652, kterou dá <code>SUMX</code>, protože násobí na každém řádku a teprve pak sčítá.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">3. Zákazník nakoupil třikrát. Kolikrát se započítá v <code>COUNTROWS ( Sales )</code> a kolikrát v <code>DISTINCTCOUNT ( Sales[CustomerKey] )</code>?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><strong>Třikrát a jednou.</strong> COUNTROWS počítá řádky (transakce), DISTINCTCOUNT jen různé hodnoty sloupce.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">4. Chcete v sestavě průřez s cenovými pásmy produktů (levné, střední, drahé). Použijete počítaný sloupec, nebo míru?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Počítaný sloupec. Do průřezu míru dát nelze, a kategorizace s malým počtem různých hodnot je pro počítaný sloupec typické použití.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">5. Tržba je v březnu 135 a v únoru 150. Co vrátí výpočet vizuálu <code>MoM %</code> z 3.8 v řádku březen a proč by to jako běžná míra s <code>PREVIOUS</code> nešlo?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><strong>−10 %</strong>, protože (135 − 150) / 150 = −0,1. Míra se počítá v kontextu filtru jedné buňky a „předchozí řádek vizuálu“ nezná. PREVIOUS proto funguje jen ve výpočtu vizuálu.</div>
+      </div>
+    </div>
+
+    <div class="collapsible">
+      <div class="collapsible-header">Kam dál – doporučené zdroje</div>
+      <div class="collapsible-body">
+        <ul>
+          <li><a href="https://learn.microsoft.com/power-bi/transform-model/desktop-visual-calculations-overview" target="_blank" rel="noopener">Microsoft Learn: Výpočty vizuálu (přehled)</a></li>
+          <li><a href="https://learn.microsoft.com/dax/rank-function-dax" target="_blank" rel="noopener">Microsoft Learn: funkce RANK</a></li>
+          <li><a href="https://learn.microsoft.com/dax/offset-function-dax" target="_blank" rel="noopener">Microsoft Learn: funkce OFFSET</a></li>
+          <li><a href="https://learn.microsoft.com/dax/window-function-dax" target="_blank" rel="noopener">Microsoft Learn: funkce WINDOW</a></li>
+          <li><a href="https://dax.guide/sumx/" target="_blank" rel="noopener">dax.guide: SUMX</a></li>
+          <li><a href="https://dax.guide/countrows/" target="_blank" rel="noopener">COUNTROWS</a> a <a href="https://dax.guide/distinctcount/" target="_blank" rel="noopener">DISTINCTCOUNT</a> na dax.guide</li>
+          <li><a href="https://learn.microsoft.com/dax/calculate-function-dax" target="_blank" rel="noopener">CALCULATE</a> (Microsoft Learn): náhrada excelových COUNTIF a SUMIF</li>
+          <li><a href="https://dax.guide/except/" target="_blank" rel="noopener">dax.guide: EXCEPT</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout success"><div class="callout-icon">✅</div><div><strong>Procvičte si:</strong> <a href="cviceni_02_dax_zaklady.html">Cvičení 2: Základy DAX</a> nad databází AdventureWorks DW 2019.</div></div>
+
+    <div class="summary">
+      <h3>Shrnutí</h3>
+      <ul>
+        <li>Počítaný sloupec se počítá po řádcích při aktualizaci a ukládá se do modelu (paměť). Míra se počítá na vyžádání nad agregací (CPU).</li>
+        <li>Agregační funkce pracují s jedním sloupcem. Výraz po řádcích spočítá až iterátor (<code>SUMX</code>, <code>AVERAGEX</code> …), který se od SUM × SUM liší hlavně v součtech.</li>
+        <li>Poměry a procenta patří do míry: procento ze sumy, ne suma procent.</li>
+        <li><code>COUNTROWS</code> počítá řádky tabulky, <code>DISTINCTCOUNT</code> unikátní hodnoty, <code>COUNT</code>, <code>COUNTA</code> a <code>COUNTBLANK</code> hodnoty sloupce. Excelové <code>COUNTIF</code> a <code>SUMIF</code> nahradí míra uvnitř <code>CALCULATE</code> s filtrem.</li>
+        <li>Počítané tabulky se počítají při aktualizaci a na filtry nereagují. Výpočty vizuálu žijí jen ve svém vizuálu.</li>
+        <li>Výpočet vizuálu zná řádky vizuálu: <code>PREVIOUS</code>, <code>RANK</code>, <code>OFFSET</code> či <code>WINDOW</code> spočítají změnu proti předchozímu řádku, pořadí nebo klouzavý součet. Skrytý výpočet vracející kód barvy poslouží pro podmíněné formátování.</li>
+        <li>Pořádek v mírách: vlastní tabulka, jmenné konvence, složky zobrazení. Opakované výpočty nad mírami (YTD, PY …) vyřeší calculation groups, které probírá navazující kurz GOC6441 (<a href="goc6441_02_dynamicke.html#sec-calc-groups">téma 2.3</a>).</li>
+      </ul>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

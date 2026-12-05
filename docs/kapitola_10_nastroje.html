@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>DAX v dalších nástrojích — GOC644</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu kapitol, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">Téma 10 / 10</div>
+      <h1>DAX v dalších nástrojích</h1>
+      <div class="hero-subtitle">DAX nežije jen v Power BI Desktopu: externí nástroje, Visual Studio pro Analysis Services, Power Pivot v Excelu a verzování modelu v Gitu.</div>
+      <div class="hero-meta"><span>⏱ cca 30–45 minut</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>Po této kapitole budete umět</h3>
+      <ul>
+        <li>vybrat externí nástroj podle úlohy (ladění dotazů, dávkové úpravy, úklid modelu),</li>
+        <li>popsat, jak se tabulární model vyvíjí a nasazuje ve Visual Studiu, a rozhodnout, kdy se hodí Analysis Services místo Power BI,</li>
+        <li>napsat míru v Power Pivotu a zobrazit ji v buňce listu funkcí <code>CUBEVALUE</code>,</li>
+        <li>vědět, co lze přenést mezi Excelem a Power BI Desktopem,</li>
+        <li>zvolit formát uložení modelu, který se hodí do Gitu.</li>
+      </ul>
+    </div>
+
+    <!-- 10.1 -->
+    <div class="section" id="sec-externi" data-toc="Externí nástroje">
+      <div class="section-header"><div class="section-num">10.1</div><h2>Externí nástroje</h2></div>
+      <p class="lead">Power BI Desktop na pozadí spouští <strong>lokální instanci Analysis Services</strong>. K ní se mohou připojit další programy a pracovat s metadaty modelu nebo s JSON definicí sestavy. Nainstalované nástroje najdete v Desktopu na pásu karet <em>Externí nástroje</em>.</p>
+      <figure class="figure narrow">
+        <img src="img/s192.png" alt="Pás karet Externí nástroje v Power BI Desktop s ikonami ALM Toolkit, Analyze in Excel, Bravo, DAX Studio, Measure Killer a Tabular Editor" loading="lazy" width="640" height="248">
+        <figcaption>Každý nainstalovaný nástroj přidá na kartu vlastní tlačítko, které ho spustí rovnou připojený k otevřenému modelu.</figcaption>
+      </figure>
+      <p>K modelu publikovanému v Power BI Service se stejné nástroje připojí přes <strong>XMLA endpoint</strong>. Ten je dostupný jen v pracovním prostoru s kapacitou Premium, Premium Per User (PPU) nebo Fabric.</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Nástroj</th><th>K čemu slouží</th></tr></thead>
+        <tbody>
+          <tr><td><strong>DAX Studio</strong></td><td>Psaní a ladění DAX dotazů, měření výkonu a velikosti modelu (<a href="goc6441_03_dotazy.html">kapitola 3 kurzu GOC6441</a> a <a href="kapitola_08_optimalizace.html">kapitola 8</a>).</td></tr>
+          <tr><td><strong>Tabular Editor</strong></td><td>Dávkové úpravy modelu, kopírování měr mezi modely, skripty. Verze 2 je zdarma, verze 3 placená.</td></tr>
+          <tr><td><strong>Bravo for Power BI</strong></td><td>Velikost modelu, formátování DAX, vytvoření datumové tabulky, export dat.</td></tr>
+          <tr><td><strong>Measure Killer</strong></td><td>Najde a odstraní nepoužívané míry a sloupce.</td></tr>
+          <tr><td><strong>PBI Explorer</strong></td><td>Ukáže, kde jsou v sestavě použitá pole modelu, porovná verze sestavy a vykreslí wireframe stránek.</td></tr>
+          <tr><td><strong>ALM Toolkit</strong></td><td>Porovná dva modely a nasadí jen rozdíly (viz <a href="#sec-verzovani">10.5</a>).</td></tr>
+          <tr><td><strong>DAX.do</strong></td><td>Online pískoviště na DAX v prohlížeči (<a href="https://dax.do/" target="_blank" rel="noopener">dax.do</a>). Nic neinstalujete, dotazy píšete nad připraveným ukázkovým modelem a odkaz na dotaz můžete poslat kolegovi.</td></tr>
+          <tr><td><strong>Analyze in Excel</strong></td><td>Otevře kontingenční tabulku v Excelu připojenou k modelu, který máte právě otevřený v Desktopu.</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Přehled dalších bezplatných nástrojů udržuje <a href="https://www.sqlbi.com/tools/" target="_blank" rel="noopener">SQLBI</a>. Česky psané představení Tabular Editoru a ALM Toolkitu najdete na <a href="https://www.jaknapowerbi.cz/tabular-editor-predstaveni/" target="_blank" rel="noopener">jaknapowerbi.cz</a>.</div></div>
+    </div>
+
+    <!-- 10.2 -->
+    <div class="section" id="sec-vs" data-toc="Visual Studio">
+      <div class="section-header"><div class="section-num">10.2</div><h2>Visual Studio pro Analysis Services</h2></div>
+      <p>Tabulární model pro SQL Server Analysis Services (SSAS) nebo Azure Analysis Services se vyvíjí ve Visual Studiu. Jazyk i principy jsou stejné jako v Power BI: tabulky, relace, míry v DAX.</p>
+
+      <h3>Jeden engine, různá prostředí</h3>
+      <p>Power BI Desktop, Power Pivot v Excelu i Analysis Services Tabular používají stejný analytický engine <strong>VertiPaq</strong> (viz <a href="kapitola_08_optimalizace.html#sec-vertipaq-engine">kapitola 8.4</a>). Tabulární režim přišel v Analysis Services se SQL Serverem 2012 a vychází z Power Pivotu. Power BI Desktop přibyl až v roce 2015 a na pozadí spouští lokální instanci téhož enginu (viz <a href="#sec-externi">10.1</a>). Model, který umíte postavit v Desktopu, proto postavíte i ve Visual Studiu. Liší se nástroj a místo, kde model běží, ne jazyk DAX ani princip výpočtu.</p>
+      <ul>
+        <li><strong>Power BI Desktop:</strong> model i sestavy v jednom souboru, publikace do služby Power BI nebo do Fabricu.</li>
+        <li><strong>Power Pivot:</strong> datový model uložený v sešitu Excelu (viz <a href="#sec-powerpivot">10.3</a>).</li>
+        <li><strong>Analysis Services Tabular:</strong> samostatná databáze na serveru SSAS nebo v Azure. Sestavy se k ní připojují zvenku.</li>
+      </ul>
+
+      <h3>Co je potřeba nainstalovat</h3>
+      <ul>
+        <li><strong>Visual Studio</strong>: stačí bezplatná edice Community, případně Professional nebo Enterprise.</li>
+        <li><strong>Rozšíření Analysis Services Projects</strong> z Visual Studio Marketplace (dříve SQL Server Data Tools, SSDT).</li>
+        <li><strong>Cílový server</strong> pro nasazení: SQL Server Analysis Services v tabulárním režimu, Azure Analysis Services, nebo pracovní prostor Fabricu či Power BI Premium s XMLA endpointem.</li>
+      </ul>
+
+      <h3>Postup vývoje modelu</h3>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Nový projekt</strong>Šablona <em>Analysis Services Tabular Project</em> založí prázdný model. Šablona <em>Import from Server (Tabular)</em> načte model z existující databáze a <em>Import from Power Pivot</em> převezme model ze sešitu Excelu.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Pracovní databáze</strong>Při volbě <em>Integrated workspace</em> spustí Visual Studio vlastní instanci Analysis Services. Definice modelu leží v souboru <code>Model.bim</code>, což je textový soubor ve formátu JSON (TMSL). Upravujete ho ale v grafickém návrháři, ne ručně.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Úroveň kompatibility</strong>Určuje, na kterém serveru model poběží: 1500 = SQL Server 2019, 1600 = SQL Server 2022, 1700 = SQL Server 2025. Azure AS i Power BI Premium podporují všechny tři. Zvolte nejvyšší úroveň, kterou cílový server zvládne. Zvýšení úrovně je nevratné.</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Zdroje dat a tabulky</strong>Data načtete přes <em>Získat data</em> v Power Query, stejně jako v Desktopu: SQL Server, Oracle, soubory, webové zdroje a další.</div></div>
+      <div class="step"><div class="step-num">5</div><div class="step-content"><strong>Model</strong>Relace, míry, počítané sloupce, hierarchie a role vytvoříte v návrháři modelu podobně jako v Desktopu.</div></div>
+      <div class="step"><div class="step-num">6</div><div class="step-content"><strong>Nasazení</strong>Model nasadíte (Deploy) na server SSAS, do Azure AS nebo přes XMLA endpoint do Fabricu. Na serveru se pak data zpracují (Process).</div></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div><strong>Proč Visual Studio ve větších týmech:</strong> projekt je sada textových souborů, takže se dobře verzuje v Gitu a změny se dají porovnat a sloučit (viz <a href="#sec-verzovani">10.5</a>). Nasazení i zpracování dat se dá plně automatizovat přes XMLA, TMSL a PowerShell. Power BI Desktop to dnes díky formátu <code>.pbip</code> zvládá také, Visual Studio ale zůstává nástrojem pro modely na serveru SSAS.</div></div>
+
+      <h3>DAX ve Visual Studiu</h3>
+      <p>Míry se píšou do mřížky měr pod tabulkou v zobrazení dat. Zápis používá operátor <code>:=</code> mezi názvem a výrazem:</p>
+      <div class="code-block"><pre>
+-- míra v mřížce měr pod tabulkou
+Total Sales :=
+    SUM ( Sales[SalesAmount] )
+</pre></div>
+      <ul>
+        <li><strong>Počítané sloupce</strong> přidáte v zobrazení dat stejně jako v Desktopu.</li>
+        <li><strong>Role</strong> mají oprávnění (Read, Read and Process, Administrator …) a filtr řádků v DAX, stejně jako RLS v <a href="kapitola_09_zabezpeceni.html">kapitole 9</a>.</li>
+        <li><strong>Navíc</strong> proti Desktopu: perspektivy, KPI a oddíly tabulek (partitions).</li>
+      </ul>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Nasazený model spravujete v SQL Server Management Studiu: zpracování dat, role i dotazy v DAX a MDX.</div></div>
+
+      <h3>Plánované zpracování modelu</h3>
+      <p>Na rozdíl od služby Power BI nemá Analysis Services plánovanou aktualizaci v nastavení modelu. Zpracování (Process) se proto plánuje zvenku příkazem <code>refresh</code> v jazyce TMSL. Nejčastěji jako úloha <strong>SQL Server Agenta</strong> s krokem typu <em>SQL Server Analysis Services Command</em>, nebo skriptem v <strong>PowerShellu</strong> s rutinou <code>Invoke-ASCmd</code> z modulu <code>SqlServer</code>. Hotový skript si nemusíte psát ručně: v SSMS ho vygeneruje tlačítko <em>Script</em> v dialogu zpracování.</p>
+      <div class="code-block" data-lang="JSON" data-title="TMSL: úplné zpracování databáze"><pre>
+{
+  "refresh": {
+    "type": "full",
+    "objects": [ { "database": "AdventureWorks" } ]
+  }
+}
+</pre></div>
+      <div class="code-block" data-lang="PowerShell" data-title="spuštění téhož příkazu z PowerShellu"><pre>
+Invoke-ASCmd -Server "localhost" -InputFile "refresh.json"
+</pre></div>
+
+      <h3>Analysis Services, nebo Power BI?</h3>
+      <p>Engine i jazyk DAX jsou stejné, liší se hlavně to, kde model běží a kdo se stará o provoz:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th></th><th>Power BI (Desktop a služba)</th><th>Analysis Services Tabular</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Vývoj modelu</strong></td><td>Power BI Desktop, případně Tabular Editor</td><td>Visual Studio, případně Tabular Editor</td></tr>
+          <tr><td><strong>Kde model běží</strong></td><td>ve službě Power BI nebo ve Fabricu (cloud)</td><td>na vlastním serveru SSAS, nebo v Azure Analysis Services</td></tr>
+          <tr><td><strong>Data ve firemní síti</strong></td><td>aktualizace přes bránu (gateway)</td><td>server stojí v síti přímo u dat</td></tr>
+          <tr><td><strong>Sestavy</strong></td><td>součást stejného nástroje</td><td>jen model; sestavy nad ním staví Excel, Power BI nebo stránkované sestavy</td></tr>
+          <tr><td><strong>Provoz</strong></td><td>infrastrukturu spravuje Microsoft</td><td>server, zálohy a aktualizace spravuje firma</td></tr>
+          <tr><td><strong>Novinky</strong></td><td>přicházejí jako první</td><td>později, nebo vůbec</td></tr>
+        </tbody>
+      </table></div>
+      <p>Analysis Services se hodí tam, kde data a model nesmí opustit firemní síť, nebo kde firma už má licence a servery SQL Serveru. Pro nové projekty v cloudu je přirozenou volbou Power BI a Fabric. Microsoft u Azure Analysis Services doporučuje přechod na Power BI a sémantické modely se přes XMLA endpoint dají nasadit i do Fabricu.</p>
+    </div>
+
+    <!-- 10.3 -->
+    <div class="section" id="sec-powerpivot" data-toc="Power Pivot v Excelu">
+      <div class="section-header"><div class="section-num">10.3</div><h2>Power Pivot v Excelu</h2></div>
+      <p>Excel má vlastní datový model s jazykem DAX. Pracuje se s ním v doplňku Power Pivot.</p>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Zapnutí doplňku</strong>Soubor › Možnosti › Doplňky › v seznamu Spravovat zvolte <em>Doplňky COM</em> › zaškrtněte <em>Microsoft Power Pivot for Excel</em>.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Okno Správa</strong>Zobrazení dat a diagramu s relacemi, tvorba hierarchií, označení tabulky kalendářních dat.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Míry a počítané sloupce</strong>Míry zapíšete do oblasti výpočtů pod tabulkou, nebo na kartě Power Pivot › Míry.</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Použití v sešitu</strong>Kontingenční tabulky a grafy nad datovým modelem a funkce CUBE.</div></div>
+
+      <h3>Zápis míry a funkce CUBE</h3>
+      <p>Míry se zapisují stejně jako ve Visual Studiu, s <code>:=</code>. Druhá míra počítá s mírou <code>[Total Cost]</code>, kterou máte v modelu definovanou obdobně:</p>
+      <div class="code-block"><pre>
+Total Sales :=
+    SUM ( Sales[SalesAmount] )
+
+Margin % :=
+    DIVIDE ( [Total Sales] - [Total Cost], [Total Sales] )
+</pre></div>
+      <p>Hodnotu míry dostanete i do obyčejné buňky listu, bez kontingenční tabulky. Funkce <code>CUBEVALUE</code> se odkazuje na datový model sešitu pod názvem <code>ThisWorkbookDataModel</code>:</p>
+      <div class="code-block" data-lang="Excel" data-title="vzorec v buňce listu"><pre>
+=CUBEVALUE("ThisWorkbookDataModel"; "[Measures].[Total Sales]")
+</pre></div>
+      <p class="table-caption">V české verzi Excelu se argumenty oddělují středníkem, v anglické čárkou.</p>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div>Když model přeroste Excel, převezmete ho do Power BI Desktopu: Soubor › Importovat › <em>Power Query, Power Pivot, Power View</em>. Přenesou se dotazy, model i míry.</div></div>
+    </div>
+
+    <!-- 10.4 -->
+    <div class="section" id="sec-excel-pbi" data-toc="Excel a Power BI">
+      <div class="section-header"><div class="section-num">10.4</div><h2>Kompatibilita Excelu a Power BI</h2></div>
+      <p>Excel i Power BI Desktop stojí na stejných základech, jen je jinak balí:</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Excel</h4>
+          <div class="sub">soubor .xlsx</div>
+          <ul>
+            <li><strong>Power Query</strong> – napojení a úprava dat</li>
+            <li><strong>Power Pivot</strong> – relační datový model</li>
+            <li><strong>Kontingenční tabulky a grafy</strong>, 3D Maps, funkce CUBE, DAX dotazy</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Power BI Desktop</h4>
+          <div class="sub">soubor .pbix</div>
+          <ul>
+            <li><strong>Power Query</strong> – dotazová vrstva</li>
+            <li><strong>Datový model</strong> – relační, DAX</li>
+            <li><strong>Sestavy</strong></li>
+          </ul>
+        </div>
+      </div>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 780 420" role="img" aria-labelledby="dg-k13-excel">
+          <title id="dg-k13-excel">Excel a Power BI Desktop: v Excelu vede Power Query do Power Pivotu a ten do kontingenčních tabulek; v Power BI Desktop vede Power Query do datového modelu a ten do sestav. Dotazy M lze přenášet oběma směry, model z Power Pivotu lze importovat do Desktopu</title>
+          <defs><marker id="dg-k13-arr-excel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <rect class="line-dash" x="10" y="10" width="760" height="150" rx="6"/>
+          <text class="t-head" x="26" y="36">Excel – soubor .xlsx</text>
+          <rect class="box" x="30" y="56" width="200" height="70" rx="6"/>
+          <text class="t-head" x="130" y="86" text-anchor="middle">Power Query</text>
+          <text class="t-small" x="130" y="108" text-anchor="middle">napojení a úprava dat</text>
+          <rect class="box-fact" x="290" y="56" width="200" height="70" rx="6"/>
+          <text class="t-head" x="390" y="86" text-anchor="middle">Power Pivot</text>
+          <text class="t-small" x="390" y="108" text-anchor="middle">relační datový model</text>
+          <line class="line" x1="232" y1="91" x2="286" y2="91" marker-end="url(#dg-k13-arr-excel)"/>
+          <line class="line" x1="492" y1="91" x2="530" y2="91" marker-end="url(#dg-k13-arr-excel)"/>
+          <text class="t-small" x="538" y="86">Kontingenční tabulky a grafy</text>
+          <text class="t-small" x="538" y="104">3D Maps · CUBE funkce · DAX dotazy</text>
+          <rect class="line-dash" x="10" y="250" width="760" height="160" rx="6"/>
+          <text class="t-head" x="26" y="396">Power BI Desktop – soubor .pbix</text>
+          <rect class="box" x="30" y="266" width="200" height="70" rx="6"/>
+          <text class="t-head" x="130" y="296" text-anchor="middle">Power Query</text>
+          <text class="t-small" x="130" y="318" text-anchor="middle">dotazová vrstva</text>
+          <rect class="box-fact" x="290" y="266" width="200" height="70" rx="6"/>
+          <text class="t-head" x="390" y="296" text-anchor="middle">Datový model</text>
+          <text class="t-small" x="390" y="318" text-anchor="middle">relační, DAX</text>
+          <rect class="box-dim" x="550" y="266" width="200" height="70" rx="6"/>
+          <text class="t-head" x="650" y="306" text-anchor="middle">Sestavy</text>
+          <line class="line" x1="232" y1="301" x2="286" y2="301" marker-end="url(#dg-k13-arr-excel)"/>
+          <line class="line" x1="492" y1="301" x2="546" y2="301" marker-end="url(#dg-k13-arr-excel)"/>
+          <line class="line-accent" x1="130" y1="130" x2="130" y2="262" marker-start="url(#dg-k13-arr-excel)" marker-end="url(#dg-k13-arr-excel)"/>
+          <text class="t-small" x="142" y="200">přenositelnost</text>
+          <text class="t-small" x="142" y="216">dotazů (M)</text>
+          <line class="line-accent" x1="390" y1="128" x2="390" y2="262" marker-end="url(#dg-k13-arr-excel)"/>
+          <text class="t-small" x="402" y="200">import modelu</text>
+          <text class="t-small" x="402" y="216">(Soubor → Importovat)</text>
+        </svg>
+        <figcaption>Oranžové svislé šipky ukazují, co se dá mezi Excelem a Power BI přenést: dotazy Power Query (M) oběma směry a datový model z Power Pivotu do Desktopu přes Soubor → Importovat.</figcaption>
+      </figure>
+
+      <h3>Power Pivot, nebo Power BI Desktop?</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th></th><th>Power Pivot v Excelu</th><th>Power BI Desktop</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Velikost modelu</strong></td><td>32bitový Office: sešit s datovým modelem nejvýš 2 GB a nejvýš 4 GB paměti, model se dělí o 2 GB adresního prostoru s Excelem a doplňky. 64bitový Office: bez pevného limitu, omezuje jen paměť počítače.</td><td>Jen 64bitová aplikace, bez pevného limitu, omezuje paměť počítače. Při publikování platí limit služby podle licence (s licencí Pro 1 GB na model).</td></tr>
+          <tr><td><strong>Vizuály</strong></td><td>kontingenční tabulky a grafy, funkce CUBE, 3D Maps</td><td>interaktivní sestavy s desítkami vizuálů, průřezy a vlastní vizuály</td></tr>
+          <tr><td><strong>Publikování a sdílení</strong></td><td>sdílí se celý sešit (OneDrive, SharePoint, e-mail) včetně dat</td><td>publikování do pracovního prostoru, aplikace, plánovaná aktualizace dat</td></tr>
+          <tr><td><strong>Zabezpečení řádků (RLS)</strong></td><td>ne, kdo má sešit, vidí všechna data</td><td>ano, role s filtry v DAX, navíc OLS (<a href="kapitola_09_zabezpeceni.html">kapitola 9</a>)</td></tr>
+          <tr><td><strong>Výpočty vizuálu, calculation groups</strong></td><td>ne</td><td>ano (<a href="kapitola_03_sloupce_miry.html#sec-vizual">kapitola 3</a>, <a href="goc6441_02_dynamicke.html#sec-calc-groups">GOC6441</a>)</td></tr>
+        </tbody>
+      </table></div>
+      <p class="table-caption">Limity podle dokumentace Microsoftu (Excel: specifikace a limity datového modelu). Limity služby se mohou měnit.</p>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Propojení</th><th>Co umí</th></tr></thead>
+        <tbody>
+          <tr><td>Power Query ↔ Power Query</td><td>Dotazy v jazyce M jsou přenositelné, stačí zkopírovat.</td></tr>
+          <tr><td>Power Pivot → Datový model</td><td>Import modelu z Excelu do Desktopu (Soubor › Importovat).</td></tr>
+          <tr><td>DAX Studio</td><td>Připojí se k modelu v Excelu i v Desktopu.</td></tr>
+          <tr><td>Power BI Service → Excel</td><td><em>Analyzovat v Excelu</em>: kontingenční tabulky nad publikovaným sémantickým modelem.</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Power View byl z Excelu v roce 2021 odstraněn a Power Map se dnes jmenuje 3D Maps. Publikování sešitu z Excelu do Power BI je zastaralé. Model raději importujte do Desktopu a publikujte odtud.</div></div>
+    </div>
+
+    <!-- 10.5 -->
+    <div class="section" id="sec-verzovani" data-toc="Verzování a nasazení">
+      <div class="section-header"><div class="section-num">10.5</div><h2>Verzování a nasazení modelu <span class="badge-adv">Pokročilé</span></h2></div>
+      <p>Aby šlo sledovat, kdo a kdy změnil míru, potřebujete model uložený jako text, který zvládne verzovací systém Git. Rozhoduje formát souboru:</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Formát</th><th>Co obsahuje</th><th>Pro Git</th></tr></thead>
+        <tbody>
+          <tr><td><code>.pbix</code></td><td>jeden binární soubor: model, data i sestava</td><td>ne – rozdíly nejsou vidět</td></tr>
+          <tr class="hl"><td><code>.pbip</code> + TMDL</td><td>projekt: model jako textové soubory TMDL, sestava jako JSON (PBIR)</td><td>ano – každá míra je čitelný text</td></tr>
+          <tr><td><code>Model.bim</code></td><td>model Analysis Services ve formátu JSON (TMSL)</td><td>ano, ale jeden velký soubor</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Jak vypadá projekt v Gitu</h3>
+      <p>Po uložení jako projekt <code>.pbip</code> vznikne v repozitáři zhruba tato struktura:</p>
+      <div class="code-block" data-lang="Text" data-title="repozitář s projektem .pbip"><pre>
+Prodeje/
+├── .gitignore                  (vynechá data v mezipaměti)
+├── Prodeje.pbip
+├── Prodeje.SemanticModel/
+│   └── definition/
+│       ├── model.tmdl
+│       ├── relationships.tmdl
+│       └── tables/
+│           ├── Sales.tmdl      (sloupce a míry tabulky)
+│           └── Date.tmdl
+├── Prodeje.Report/             (sestava ve formátu PBIR)
+└── .github/workflows/
+    └── kontrola.yml            (pipeline s kontrolou BPA)
+</pre></div>
+      <p>Každá tabulka má vlastní soubor <code>.tmdl</code> se svými sloupci a mírami. Změna jedné míry se proto v revizi projeví jako pár řádků v jednom souboru a dva vývojáři, kteří upravují různé tabulky, si nepřekážejí.</p>
+
+      <h3>Nástroje pro nasazení</h3>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Tabular Editor</strong>Úpravy a skripty nad modelem, nasazení přes XMLA endpoint.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>ALM Toolkit</strong>Porovná dva modely (třeba vývojový a produkční) a nasadí jen rozdíly.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Git v pracovním prostoru</strong>Fabric synchronizuje pracovní prostor s repozitářem v Azure DevOps nebo na GitHubu.</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Kanály nasazení</strong>Postup vývoj → test → produkce přímo ve službě Power BI.</div></div>
+
+      <h3>Typický postup týmového vývoje</h3>
+      <p>Když na modelu pracuje víc lidí, nástroje se řadí do opakovaného postupu:</p>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Vývoj ve vlastní větvi</strong>Každý vývojář upravuje model (<code>.pbip</code> s TMDL nebo <code>Model.bim</code>) ve své větvi v Gitu.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Žádost o sloučení a revize</strong>Změny jdou do hlavní větve přes pull request. Kolega v textových souborech vidí, které míry a relace se změnily.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Automatická kontrola</strong>Pipeline v Azure DevOps nebo GitHub Actions spustí Best Practice Analyzer (viz níže).</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Nasazení do testu</strong>Model se nasadí do testovacího pracovního prostoru nebo na testovací server, kde ho ověří uživatelé.</div></div>
+      <div class="step"><div class="step-num">5</div><div class="step-content"><strong>Schválení a produkce</strong>Po schválení se stejná verze nasadí do produkce, ve službě například kanálem nasazení.</div></div>
+
+      <h3>Automatická kontrola modelu</h3>
+      <p>Když je model v Gitu, dá se při každé změně automaticky zkontrolovat. Slouží k tomu <strong>Best Practice Analyzer</strong> (BPA) z Tabular Editoru. Pravidla jsou uložená v souboru JSON. Můžete převzít hotovou sadu doporučení od Microsoftu a doplnit vlastní, například „každá míra má formátovací řetězec“ nebo „klíčové sloupce jsou skryté“. Tabular Editor 2 jde spustit z příkazové řádky, takže kontrola poběží v pipeline (Azure DevOps, GitHub Actions) jako kterýkoli jiný test:</p>
+      <div class="code-block" data-lang="CMD" data-title="kontrola modelu v pipeline"><pre>
+TabularEditor.exe "Model.bim" -A "BPARules.json" -V
+</pre></div>
+      <p>Přepínač <code>-A</code> spustí Best Practice Analyzer s pravidly ze zadaného souboru, <code>-V</code> vypíše výsledek ve formátu, kterému rozumí Azure DevOps. Porušení pravidla s nejvyšší závažností pak build zastaví dřív, než se chyba dostane do produkce. Místo souboru <code>Model.bim</code> lze zadat i složku s definicí modelu.</p>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Data do Gitu nepatří. Projekt <code>.pbip</code> si je drží v mezipaměti a soubor <code>.gitignore</code>, který Desktop při uložení projektu vytvoří, ji z verzování vynechá.</div></div>
+    </div>
+
+    <!-- 10.6 -->
+    <div class="section" id="sec-zdroje" data-toc="Kam dál">
+      <div class="section-header"><div class="section-num">10.6</div><h2>Kam dál: užitečné zdroje</h2></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Zdroj</th><th>Co tam najdete</th></tr></thead>
+        <tbody>
+          <tr><td><a href="https://dax.guide" target="_blank" rel="noopener">DAX Guide</a></td><td>seznam funkcí s příklady a poznámkami</td></tr>
+          <tr><td><a href="https://www.sqlbi.com" target="_blank" rel="noopener">SQLBI</a></td><td>články, video kurzy a nástroje (DAX Studio, Bravo)</td></tr>
+          <tr><td><a href="https://www.daxpatterns.com" target="_blank" rel="noopener">DAX Patterns</a></td><td>hotové vzory výpočtů – časové, ABC, rozpočty …</td></tr>
+          <tr><td><a href="https://learn.microsoft.com/dax" target="_blank" rel="noopener">DAX Reference</a></td><td>oficiální dokumentace Microsoft Learn</td></tr>
+          <tr><td><a href="https://dax.do/" target="_blank" rel="noopener">DAX.do</a></td><td>pískoviště na DAX v prohlížeči, bez instalace</td></tr>
+          <tr><td><a href="https://learn.microsoft.com/analysis-services/tmsl/refresh-command-tmsl" target="_blank" rel="noopener">Refresh command (TMSL)</a> a <a href="https://learn.microsoft.com/powershell/module/sqlserver/invoke-ascmd" target="_blank" rel="noopener">Invoke-ASCmd</a></td><td>zpracování modelu Analysis Services ze skriptu</td></tr>
+          <tr><td><a href="https://learn.microsoft.com/power-bi/developer/projects/projects-build-pipelines" target="_blank" rel="noopener">Power BI projects a build pipelines</a></td><td>Microsoft Learn: automatická kontrola projektů .pbip včetně Best Practice Analyzeru</td></tr>
+          <tr><td><a href="https://support.microsoft.com/office/1672b34d-7043-467e-8e27-269d656771c3" target="_blank" rel="noopener">Specifikace a limity Excelu</a></td><td>limity sešitů s datovým modelem v 32bitovém a 64bitovém Office</td></tr>
+          <tr><td>YouTube</td><td>kanály Curbal a Guy in a Cube – krátká videa k novinkám a postupům</td></tr>
+          <tr><td>Microsoft Press</td><td>Alberto Ferrari a Marco Russo: <em>The Definitive Guide to DAX</em> – základní literatura</td></tr>
+        </tbody>
+      </table></div>
+      <div class="callout success"><div class="callout-icon">✅</div><div>Nejrychlejší cesta k odpovědi: <strong>dax.guide</strong> pro funkci, <strong>SQLBI</strong> pro princip, <strong>DAX Patterns</strong> pro hotový vzor.</div></div>
+    </div>
+
+    <!-- Ověření -->
+    <div class="section" id="sec-overeni" data-toc="Ověřte si">
+      <div class="section-header"><div class="section-num">✔</div><h2>Ověřte si</h2></div>
+
+      <div class="quiz">
+        <div class="quiz-q">1. Chcete DAX Studiem analyzovat model publikovaný v Power BI Service. Co k tomu pracovní prostor potřebuje?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">XMLA endpoint, tedy kapacitu Premium, Premium Per User nebo Fabric.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">2. Jak v buňce listu Excelu zobrazíte hodnotu míry Total Sales z datového modelu sešitu?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Funkcí <code>CUBEVALUE</code> s připojením <code>"ThisWorkbookDataModel"</code> a členem <code>"[Measures].[Total Sales]"</code>.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">3. Proč se soubor .pbix nehodí do Gitu a čím ho nahradit?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Je to jeden binární soubor s modelem, daty i sestavou, takže rozdíly mezi verzemi nejsou vidět. Uložte práci jako projekt <code>.pbip</code>: model je pak v textových souborech TMDL a sestava v JSON (PBIR).</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">4. Kterým nástrojem nasadíte do produkčního modelu jen změny z vývojové verze?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">ALM Toolkitem, který oba modely porovná a nasadí pouze rozdíly.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">5. Kolega chce sdílet citlivá data tak, aby každý obchodník viděl jen svůj region. Stačí mu Power Pivot v Excelu?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Nestačí. Power Pivot nemá zabezpečení řádků a kdo má sešit, má i všechna data v modelu. Model patří do Power BI nebo Analysis Services, kde lze nastavit role (RLS).</div>
+      </div>
+    </div>
+
+    <div class="summary">
+      <h3>Shrnutí</h3>
+      <ul>
+        <li>Externí nástroje se připojují k lokální instanci Analysis Services v Desktopu, ve službě přes XMLA endpoint.</li>
+        <li>Ve Visual Studiu se vyvíjí tabulární model pro SSAS a Azure AS. Model leží v <code>Model.bim</code>, míry se zapisují s <code>:=</code>. Analysis Services se hodí, když model musí zůstat ve firemní síti, jinak je přirozenou volbou Power BI.</li>
+        <li>Power Pivot je datový model v Excelu. Míru dostanete do buňky přes <code>CUBEVALUE</code>, celý model převezmete importem do Desktopu.</li>
+        <li>Power Pivot nemá RLS ani výpočty vizuálu a v 32bitovém Office ho omezují 2 GB na soubor. Větší a sdílené modely patří do Power BI Desktopu.</li>
+        <li>Zpracování modelu na Analysis Services naplánujete přes SQL Server Agent nebo PowerShell s TMSL příkazem <code>refresh</code>.</li>
+        <li>Pro Git ukládejte model jako projekt <code>.pbip</code> s TMDL. Nasazení obstará Tabular Editor, ALM Toolkit, Git ve Fabricu nebo kanály nasazení, kontrolu kvality Best Practice Analyzer v pipeline.</li>
+      </ul>
+    </div>
+
+    <div class="callout key"><div class="callout-icon">👋</div><div><strong>Tímto kurz končí.</strong> Děkujeme za pozornost a těšíme se na shledanou u dalších kurzů v počítačové škole GOPAS. Kdykoli se k jednotlivým tématům můžete vrátit přes <a href="index.html">rozcestník</a>.</div></div>
+
+  </main>
+</div>
+</body>
+</html>

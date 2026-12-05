@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Hierarchie a pořadí — GOC644</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu kapitol, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">Téma 6 / 10</div>
+      <h1>Hierarchie a pořadí</h1>
+      <div class="hero-subtitle">Jak zjistit, co je ve vizuálu filtrované a na které úrovni hierarchie se počítá, jak počítat podíly na nadřazené úrovni, jak v DAX rozložit hierarchii rodič/potomek a jak spočítat pořadí v celku i uvnitř skupiny.</div>
+      <div class="hero-meta"><span>⏱ cca 60–75 minut</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>Po této kapitole budete umět</h3>
+      <ul>
+        <li>vysvětlit rozdíl mezi přirozenou hierarchií a hierarchií rodič/potomek,</li>
+        <li>rozlišit <code>ISFILTERED</code> a <code>ISCROSSFILTERED</code> a odhadnout jejich výsledek podle relací v modelu,</li>
+        <li>zjistit funkcí <code>ISINSCOPE</code>, na které úrovni hierarchie matice právě počítá, a vědět, čím se liší od <code>ISFILTERED</code>,</li>
+        <li>napsat jednu míru, která vrací procento z nadřazené kategorie na každé úrovni,</li>
+        <li>rozložit rekurzivní hierarchii na sloupce úrovní pomocí <code>PATH</code>, <code>PATHLENGTH</code> a <code>PATHITEM</code>,</li>
+        <li>zabránit tomu, aby se v matici zbytečně rozbalovaly listy,</li>
+        <li>spočítat pořadí vlastním výpočtem, přes <code>EARLIER</code> i funkcí <code>RANKX</code>, v počítaném sloupci i v míře.</li>
+      </ul>
+    </div>
+
+    <!-- 6.1 -->
+    <div class="section" id="sec-hierarchie" data-toc="Hierarchie v modelu">
+      <div class="section-header"><div class="section-num">6.1</div><h2>Hierarchie v modelu</h2></div>
+      <p class="lead">Hierarchie je předem připravená cesta přes několik atributů, po které uživatel v sestavě prochází od obecného ke konkrétnímu: <strong>Rok – Měsíc – Den</strong> nebo <strong>Kategorie – Podkategorie – Produkt</strong>.</p>
+      <p>Místo toho, aby autor sestavy pokaždé skládal do matice tři sloupce ve správném pořadí, přetáhne do vizuálu jedinou hierarchii a uživatel ji rozbaluje (drill-down) po úrovních.</p>
+
+      <h3>Jak hierarchii vytvoříte</h3>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Označte sloupce v jedné tabulce</strong>Například v tabulce Store sloupce <code>Continent</code>, <code>CountryRegion</code> a <code>City</code>.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Pravé tlačítko › Vytvořit hierarchii</strong>(Create Hierarchy). V tabulce se objeví nový prvek se symbolem hierarchie.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Pojmenujte ji a srovnejte úrovně</strong>Tady vznikne hierarchie <code>Location</code> s úrovněmi Continent › CountryRegion › City.</div></div>
+
+      <div class="figure-row">
+        <figure class="figure">
+          <img src="img/s111_b.png" alt="Tabulka Store v zobrazení modelu s označenými sloupci Continent, City a CountryRegion a kontextovou nabídkou Create Hierarchy" loading="lazy" width="298" height="535">
+          <figcaption>Označené sloupce a příkaz Create Hierarchy v kontextové nabídce.</figcaption>
+        </figure>
+        <figure class="figure">
+          <img src="img/s111_a.png" alt="Tabulka Store s hierarchií Location a úrovněmi Continent, CountryRegion a City" loading="lazy" width="547" height="245">
+          <figcaption>Výsledná hierarchie Location se třemi úrovněmi.</figcaption>
+        </figure>
+      </div>
+
+      <h3>Dva druhy hierarchií</h3>
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Přirozená hierarchie</h4>
+          <div class="sub">pevný počet úrovní</div>
+          <ul>
+            <li>Každá úroveň je samostatný sloupec (Kategorie, Podkategorie, Produkt).</li>
+            <li>Mezi rodičem a potomky je vztah 1:N, engine ho rozpozná při zpracování modelu.</li>
+            <li>Všechny atributy musí být <strong>ve stejné tabulce</strong>.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Rodič/potomek</h4>
+          <div class="sub">variabilní hloubka</div>
+          <ul>
+            <li>Řádek tabulky odkazuje na svého nadřízeného, typicky organizační struktura.</li>
+            <li>Počet úrovní není předem daný a větve mohou končit v různé hloubce.</li>
+            <li>Řeší se složitěji, pomáhají funkce rodiny <code>PATH</code> (sekce 6.6–6.9).</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Leží-li některý atribut v jiné tabulce (například kategorie v samostatné dimenzi), dotáhněte ho nejdřív počítaným sloupcem s <code>RELATED</code> do tabulky, kde hierarchii stavíte. Hierarchii nejde poskládat ze sloupců více tabulek.</div></div>
+    </div>
+
+    <!-- 6.2 -->
+    <div class="section" id="sec-isfiltered" data-toc="ISFILTERED a ISINSCOPE">
+      <div class="section-header"><div class="section-num">6.2</div><h2>ISFILTERED, ISCROSSFILTERED a ISINSCOPE</h2></div>
+      <p class="lead">Než začneme počítat nad hierarchiemi, potřebujeme v míře zjistit, co je v buňce filtrované a na které úrovni hierarchie leží. Funkce <code>ISFILTERED</code> a <code>ISCROSSFILTERED</code> vrací TRUE nebo FALSE podle toho, zda na sloupec (nebo tabulku) působí filtr. Liší se tím, jestli musí jít o filtr <strong>přímo na sloupci</strong>, nebo stačí filtr, který k němu <strong>doteče odjinud</strong>.</p>
+
+      <p>Příklad stojí na dvou tabulkách: <strong>Customer</strong> (CustomerKey, Name, Education …) a <strong>Sales</strong> (StoreKey, ProductKey, CurrencyKey, CustomerKey …). Spojuje je relace 1:N přes <code>CustomerKey</code>, Customer je na straně 1, Sales na straně N, a filtr teče z Customer do Sales. Ve vizuálu je filtr na sloupci <code>Customer[Education]</code>.</p>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 760 312" role="img" aria-labelledby="dg-k06-isfiltered">
+          <title id="dg-k06-isfiltered">Tabulka Customer na straně 1 je relací přes CustomerKey spojená s tabulkou Sales na straně N. Filtr leží na sloupci Customer[Education] a po relaci teče do Sales.</title>
+          <rect class="box-navy" x="40" y="40" width="200" height="34" rx="4"/>
+          <text class="t-head t-light" x="140" y="62" text-anchor="middle">Customer</text>
+          <rect class="box" x="40" y="74" width="200" height="26"/>
+          <text x="54" y="92">CustomerKey</text>
+          <rect class="box" x="40" y="100" width="200" height="26"/>
+          <text x="54" y="118">Name</text>
+          <rect class="box-fact" x="40" y="126" width="200" height="26"/>
+          <text x="54" y="144" class="t-head">Education</text>
+          <rect class="box" x="40" y="152" width="200" height="26"/>
+          <text x="54" y="170">Gender</text>
+          <rect class="box" x="40" y="178" width="200" height="26"/>
+          <text x="54" y="196">Yearly Income</text>
+          <rect class="box-navy" x="520" y="40" width="200" height="34" rx="4"/>
+          <text class="t-head t-light" x="620" y="62" text-anchor="middle">Sales</text>
+          <rect class="box" x="520" y="74" width="200" height="26"/>
+          <text x="534" y="92">CustomerKey</text>
+          <rect class="box" x="520" y="100" width="200" height="26"/>
+          <text x="534" y="118">StoreKey</text>
+          <rect class="box" x="520" y="126" width="200" height="26"/>
+          <text x="534" y="144">ProductKey</text>
+          <rect class="box" x="520" y="152" width="200" height="26"/>
+          <text x="534" y="170">CurrencyKey</text>
+          <rect class="box" x="520" y="178" width="200" height="26"/>
+          <text x="534" y="196">OrderDate</text>
+          <rect class="box" x="520" y="204" width="200" height="26"/>
+          <text x="534" y="222">Quantity</text>
+          <line class="line" x1="240" y1="87" x2="520" y2="87"/>
+          <text class="t-head" x="250" y="80">1</text>
+          <text class="t-head" x="504" y="80">*</text>
+          <path class="hl" d="M372,80 L388,87 L372,94 z"/>
+          <text class="t-small" x="380" y="70" text-anchor="middle">relace 1:N, filtr teče do Sales</text>
+          <text class="t-small" x="252" y="144">← filtr ve vizuálu</text>
+          <text class="t-small" x="40" y="268">ISFILTERED: TRUE jen u sloupce Customer[Education]</text>
+          <text class="t-small" x="40" y="292">ISCROSSFILTERED: TRUE u ostatních sloupců Customer i u tabulky Sales, kam filtr po relaci doteče</text>
+        </svg>
+        <figcaption>Customer je na straně 1, Sales na straně N. Filtr na Customer[Education] omezí řádky zákazníků a po relaci i jejich prodeje.</figcaption>
+      </figure>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Výraz</th><th>Výsledek</th></tr></thead>
+        <tbody>
+          <tr><td><code>ISFILTERED ( Customer[Education] )</code></td><td><strong>TRUE</strong></td></tr>
+          <tr><td><code>ISFILTERED ( Customer[Name] )</code></td><td>FALSE</td></tr>
+          <tr><td><code>ISCROSSFILTERED ( Customer[Name] )</code></td><td><strong>TRUE</strong></td></tr>
+          <tr><td><code>ISCROSSFILTERED ( Customer )</code></td><td><strong>TRUE</strong></td></tr>
+          <tr><td><code>ISFILTERED ( Sales[StoreKey] )</code></td><td>FALSE</td></tr>
+          <tr><td><code>ISCROSSFILTERED ( Sales[StoreKey] )</code></td><td><strong>TRUE</strong></td></tr>
+          <tr><td><code>ISCROSSFILTERED ( Sales[CurrencyKey] )</code></td><td><strong>TRUE</strong></td></tr>
+          <tr><td><code>ISCROSSFILTERED ( Sales )</code></td><td><strong>TRUE</strong></td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>ISFILTERED</h4>
+          <div class="sub">filtr přímo na sloupci</div>
+          <ul>
+            <li>TRUE jen u sloupce, na kterém filtr leží, tady <code>Customer[Education]</code>.</li>
+            <li>Ostatní sloupce téže tabulky (<code>Customer[Name]</code>) přímo filtrované nejsou.</li>
+            <li>Sloupce v Sales přímo filtrované také nejsou.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>ISCROSSFILTERED</h4>
+          <div class="sub">filtr na sloupci nebo odjinud</div>
+          <ul>
+            <li>Křížově filtrované jsou ostatní sloupce téže tabulky, protože filtr na Education omezí i řádky zákazníků.</li>
+            <li>Křížově filtrované jsou i tabulky, kam filtr po relaci doteče ve směru křížového filtru, tady celá Sales.</li>
+            <li>Lze ji použít na sloupec i na celou tabulku.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>ISFILTERED = TRUE jen u sloupce, na kterém je filtr. Všechny ostatní sloupce tabulky a sloupce tabulek, které jsou s ní v relaci ve směru křížového filtru, jsou křížově filtrované.</div></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Rozhoduje směr filtru v relaci. Kdyby filtr ležel na sloupci tabulky Sales a relace byla jednosměrná (z Customer do Sales), tabulka Customer by křížově filtrovaná nebyla. Směry filtrů v relacích probírá <a href="kapitola_02_model.html">kapitola 2</a>.</div></div>
+      <h3>ISINSCOPE: na které úrovni jsem?</h3>
+      <p>Funkce <code>ISINSCOPE ( sloupec )</code> vrátí TRUE, když je sloupec v dané buňce vizuálu právě použit jako úroveň seskupení. Na filtry z průřezů ani z panelu filtrů nereaguje, jen na to, zda vizuál podle sloupce seskupuje. Pro matici s hierarchií Category › Subcategory › Product Name vrací tyto hodnoty:</p>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Řádek matice</th><th>Category</th><th>Subcategory</th><th>Product Name</th></tr></thead>
+        <tbody>
+          <tr><td>Celkem</td><td>FALSE</td><td>FALSE</td><td>FALSE</td></tr>
+          <tr><td>Kategorie</td><td><strong>TRUE</strong></td><td>FALSE</td><td>FALSE</td></tr>
+          <tr><td>Podkategorie</td><td><strong>TRUE</strong></td><td><strong>TRUE</strong></td><td>FALSE</td></tr>
+          <tr><td>Produkt</td><td><strong>TRUE</strong></td><td><strong>TRUE</strong></td><td><strong>TRUE</strong></td></tr>
+        </tbody>
+      </table></div>
+      <p class="table-caption">Hodnota ISINSCOPE pro jednotlivé sloupce podle úrovně řádku matice.</p>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Na nižší úrovni jsou v rozsahu i všechny úrovně nad ní. Nejnižší úroveň, která vrací TRUE, je ta, na které buňka právě leží. Podle ní pak míra v sekci 6.4 vybere správný jmenovatel.</div></div>
+
+      <h3>ISFILTERED, nebo ISINSCOPE?</h3>
+      <p>Obě funkce vrátí v matici seskupené podle kategorií u každé kategorie TRUE, takže snadno splývají. Rozdíl se ukáže, jakmile filtr přijde odjinud než z řádků vizuálu, třeba z průřezu:</p>
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Situace</th><th><code>ISFILTERED ( 'Product'[Category] )</code></th><th><code>ISINSCOPE ( 'Product'[Category] )</code></th></tr></thead>
+        <tbody>
+          <tr><td>matice s kategoriemi v řádcích, řádek Bikes</td><td><strong>TRUE</strong></td><td><strong>TRUE</strong></td></tr>
+          <tr><td>řádek Celkem, průřez bez výběru</td><td>FALSE</td><td>FALSE</td></tr>
+          <tr><td>řádek Celkem, v průřezu vybraná kategorie Bikes</td><td><strong>TRUE</strong></td><td>FALSE</td></tr>
+          <tr><td>karta bez seskupení, v průřezu vybraná kategorie Bikes</td><td><strong>TRUE</strong></td><td>FALSE</td></tr>
+        </tbody>
+      </table></div>
+      <div class="compare">
+        <div class="compare-card">
+          <h4>ISFILTERED</h4>
+          <div class="sub">leží na sloupci filtr?</div>
+          <ul>
+            <li>Je jedno, odkud filtr přišel: z řádků vizuálu, z průřezu, z panelu filtrů nebo z <code>CALCULATE</code>.</li>
+            <li>Hodí se, když míra má reagovat na výběr uživatele, třeba ukázat hodnotu jen při vybrané kategorii.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>ISINSCOPE</h4>
+          <div class="sub">seskupuje vizuál podle sloupce?</div>
+          <ul>
+            <li>TRUE jen tam, kde je sloupec v dané buňce úrovní seskupení (řádek nebo sloupec matice).</li>
+            <li>Hodí se pro výpočty podle úrovně hierarchie: procento z nadřazené kategorie, jiný výpočet v řádku Celkem.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Kdyby míra s procentem z nadřazené kategorie (sekce 6.4) zjišťovala úroveň přes <code>ISFILTERED</code>, stačilo by vybrat kategorii v průřezu a řádek Celkem by se tvářil jako řádek kategorie. Proto se pro úroveň hierarchie používá <code>ISINSCOPE</code>.</div></div>
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Příbuzná funkce <code>SELECTEDVALUE</code> vrátí hodnotu, kterou uživatel vybral, pokud je jen jedna. Využívá se hlavně v dynamických mírách, nadpisech a parametrech, proto ji probírá navazující kurz GOC6441 (<a href="goc6441_02_dynamicke.html#sec-selectedvalue">téma 2.1</a>).</div></div>
+    </div>
+
+    <!-- 6.3 -->
+    <div class="section" id="sec-procenta" data-toc="Procenta nad hierarchiemi">
+      <div class="section-header"><div class="section-num">6.3</div><h2>Procenta nad hierarchiemi</h2></div>
+      <p>U hierarchie se často ptáme, jakou část něčeho tvoří aktuální řádek. Liší se jen to, <em>z čeho</em> procento počítáme, tedy jmenovatel:</p>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Procento z celku</strong>Podíl na celkovém součtu všech dat bez ohledu na výběr.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Procento z výběru</strong>Podíl na součtu toho, co uživatel vybral průřezy a filtry.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Procento z nadřazené kategorie</strong>Podíl na součtu o úroveň výš: produkt z podkategorie, podkategorie z kategorie, kategorie z celku.</div></div>
+
+      <p>První dva případy mají jmenovatel pořád stejný, stačí odebrat filtry z tabulky produktů. Rozdíl je v tom, zda odeberete úplně všechny filtry (<code>ALL</code>), nebo jen ty, které přidal vizuál, a výběr v průřezech zachováte (<code>ALLSELECTED</code>, viz <a href="kapitola_05_calculate.html">kapitola 5</a>). Třetí případ je těžší: jmenovatel se mění podle toho, na které úrovni matice se buňka nachází. Úroveň zjistí funkce <code>ISINSCOPE</code> ze sekce <a href="#sec-isfiltered">6.2</a>.</p>
+
+    </div>
+
+    <!-- 6.4 -->
+    <div class="section" id="sec-parent" data-toc="Procento z nadřazené kategorie">
+      <div class="section-header"><div class="section-num">6.4</div><h2>Procento z nadřazené kategorie: kód</h2></div>
+      <p>Celý výpočet se vejde do jedné míry. Proměnné si připraví součty pro všechny možné jmenovatele a <code>SWITCH</code> pak podle <code>ISINSCOPE</code> vybere ten, který odpovídá úrovni buňky.</p>
+
+      <div class="code-block"><pre>
+% of Parent =
+VAR CurrentSales = [Sales Amount]
+VAR SubcategorySales =
+    CALCULATE ( [Sales Amount], ALLSELECTED ( 'Product'[Product Name] ) )
+VAR CategorySales =
+    CALCULATE ( [Sales Amount], ALLSELECTED ( 'Product'[Subcategory] ) )
+VAR TotalSales =
+    CALCULATE ( [Sales Amount], ALLSELECTED ( 'Product' ) )
+VAR RatioToParent =
+    SWITCH (
+        TRUE (),
+        ISINSCOPE ( 'Product'[Product Name] ),
+            DIVIDE ( CurrentSales, SubcategorySales ),
+        ISINSCOPE ( 'Product'[Subcategory] ),
+            DIVIDE ( CurrentSales, CategorySales ),
+        ISINSCOPE ( 'Product'[Category] ),
+            DIVIDE ( CurrentSales, TotalSales )
+    )
+RETURN
+    RatioToParent
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>ALLSELECTED odebere filtr jen z jedné úrovně</strong>Na řádku produktu odstraní <code>ALLSELECTED ( 'Product'[Product Name] )</code> filtr na produkt, ale filtr na podkategorii zůstane. Výsledkem je tedy součet podkategorie, do které produkt patří. Výběr uživatele v průřezech se přitom zachová.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>SWITCH testuje od nejnižší úrovně</strong>U produktu jsou v rozsahu i podkategorie a kategorie (viz tabulka v 6.3). Kdyby SWITCH začínal testem na kategorii, vrátil by pro všechny úrovně procento z celku. Proto je pořadí podmínek Product Name › Subcategory › Category.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Celkový součet zůstane prázdný</strong>V řádku Celkem není v rozsahu žádná úroveň, žádná podmínka neplatí a <code>SWITCH</code> bez výchozí hodnoty vrátí BLANK. Pro celek nemá procento z nadřazené úrovně smysl.</div></div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div>Díky proměnným je míra čitelná a každý mezivýsledek má srozumitelné jméno. Všechny jmenovatele se počítají v původním kontextu buňky, ještě před <code>SWITCH</code> (viz <a href="kapitola_04_kontext.html">kapitola 4</a>).</div></div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Jak by vypadala procenta z celku a z výběru?</div>
+        <div class="collapsible-body">
+          <p>Jmenovatel je pro všechny úrovně stejný, takže <code>ISINSCOPE</code> nepotřebujete:</p>
+          <div class="code-block"><pre>
+% of Total =
+DIVIDE ( [Sales Amount], CALCULATE ( [Sales Amount], ALL ( 'Product' ) ) )
+
+% of Selection =
+DIVIDE ( [Sales Amount], CALCULATE ( [Sales Amount], ALLSELECTED ( 'Product' ) ) )
+</pre></div>
+          <p>První míra se počítá vůči všem produktům v modelu, druhá jen vůči produktům, které zůstaly po výběru v průřezech a filtrech.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6.5 -->
+    <div class="section" id="sec-rekurze" data-toc="Rekurzivní hierarchie">
+      <div class="section-header"><div class="section-num">6.5</div><h2>Rekurzivní hierarchie</h2></div>
+      <p>Typickým příkladem hierarchie rodič/potomek je organizační struktura. Každý řádek tabulky říká, kdo je jeho nadřízený (sloupec <code>ParentNodeID</code>). Nadřízený je opět řádek téže tabulky, a tak vzniká rekurze.</p>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Kořen</th><th>2. úroveň</th><th>3. úroveň</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Jana</strong></td><td>Zdena</td><td>Kryštof, Vojta</td></tr>
+          <tr><td></td><td>Julie</td><td></td></tr>
+          <tr><td><strong>Pavel</strong></td><td>Marek, Katka, Jakub</td><td></td></tr>
+        </tbody>
+      </table></div>
+      <p class="table-caption">Ukázková struktura: větev Jany má 3 úrovně, větev Pavla 2.</p>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 780 290" role="img" aria-labelledby="dg-k08-strom">
+          <title id="dg-k08-strom">Organizační strom: Jana má podřízené Zdenu a Julii, Zdena má Kryštofa a Vojtu; Pavel má Marka, Katku a Jakuba. Větev Jany má 3 úrovně, větev Pavla 2.</title>
+          <path class="line" d="M115,154 V177 M60,177 H170 M60,177 V200 M170,177 V200"/>
+          <path class="line" d="M192,64 V87 M115,87 H270 M115,87 V110 M270,87 V110"/>
+          <path class="line" d="M500,64 V87 M390,87 H610 M390,87 V110 M500,87 V110 M610,87 V110"/>
+          <rect class="box-navy" x="142" y="20" width="100" height="44" rx="6"/>
+          <text class="t-head t-light" x="192" y="47" text-anchor="middle">Jana</text>
+          <rect class="box" x="65" y="110" width="100" height="44" rx="6"/>
+          <text class="t-head" x="115" y="137" text-anchor="middle">Zdena</text>
+          <rect class="box" x="220" y="110" width="100" height="44" rx="6"/>
+          <text class="t-head" x="270" y="137" text-anchor="middle">Julie</text>
+          <rect class="box" x="10" y="200" width="100" height="44" rx="6"/>
+          <text class="t-head" x="60" y="227" text-anchor="middle">Kryštof</text>
+          <rect class="box" x="120" y="200" width="100" height="44" rx="6"/>
+          <text class="t-head" x="170" y="227" text-anchor="middle">Vojta</text>
+          <rect class="box-navy" x="450" y="20" width="100" height="44" rx="6"/>
+          <text class="t-head t-light" x="500" y="47" text-anchor="middle">Pavel</text>
+          <rect class="box" x="340" y="110" width="100" height="44" rx="6"/>
+          <text class="t-head" x="390" y="137" text-anchor="middle">Marek</text>
+          <rect class="box" x="450" y="110" width="100" height="44" rx="6"/>
+          <text class="t-head" x="500" y="137" text-anchor="middle">Katka</text>
+          <rect class="box" x="560" y="110" width="100" height="44" rx="6"/>
+          <text class="t-head" x="610" y="137" text-anchor="middle">Jakub</text>
+          <text class="t-small" x="700" y="46">1. úroveň</text>
+          <text class="t-small" x="700" y="136">2. úroveň</text>
+          <text class="t-small" x="700" y="226">3. úroveň</text>
+          <text class="t-small" x="390" y="280" text-anchor="middle">Jana: 3 úrovně · Pavel: 2 úrovně</text>
+        </svg>
+        <figcaption>Nevyvážená hierarchie: větev Jany končí ve 3. úrovni, větev Pavla už ve 2.</figcaption>
+      </figure>
+
+      <p>Taková hierarchie má tři vlastnosti, kvůli kterým ji nejde zpracovat jako přirozenou:</p>
+      <ul>
+        <li><strong>Je nevyvážená</strong>: větve končí v různé hloubce (Julie na 2. úrovni, Kryštof na 3.).</li>
+        <li><strong>Má variabilní hloubku</strong>: počet úrovní není předem daný, s novým zaměstnancem může přibýt další.</li>
+        <li><strong>Data jsou u kořenů i listů</strong>: hodnotu může mít nadřízený i podřízený.</li>
+      </ul>
+
+      <h3>Uzly a listy</h3>
+      <p><strong>Uzel</strong> je řádek, který má podřízené (potomky). V matici se rozbalí, například Zdena na Kryštofa a Vojtu. <strong>List</strong> potomky nemá, například Katka, a v matici by se už neměl dál rozbalovat. Každý uzel ukazuje součet svých potomků <em>plus</em> své vlastní hodnoty:</p>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th></th><th class="n">Amount</th></tr></thead>
+        <tbody>
+          <tr><td>Kryštof</td><td class="n">400</td></tr>
+          <tr><td>+ Vojta</td><td class="n">500</td></tr>
+          <tr><td>+ Zdena – vlastní hodnota</td><td class="n">400</td></tr>
+          <tr class="total"><td>= Zdena v matici</td><td class="n">1 300</td></tr>
+        </tbody>
+      </table></div>
+
+      <p>Takto vypadá výsledná matice, ke které se v této kapitole dopracujeme:</p>
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Popisky řádků</th><th class="n">PC Amount</th></tr></thead>
+        <tbody>
+          <tr><td><strong>⊟ Jana</strong></td><td class="n"><strong>1 600</strong></td></tr>
+          <tr><td style="padding-left:28px">Julie</td><td class="n">300</td></tr>
+          <tr><td style="padding-left:28px"><strong>⊟ Zdena</strong></td><td class="n"><strong>1 300</strong></td></tr>
+          <tr><td style="padding-left:52px">Kryštof</td><td class="n">400</td></tr>
+          <tr><td style="padding-left:52px">Vojta</td><td class="n">500</td></tr>
+          <tr><td><strong>⊟ Pavel</strong></td><td class="n"><strong>3 200</strong></td></tr>
+          <tr><td style="padding-left:28px">Jakub</td><td class="n">600</td></tr>
+          <tr><td style="padding-left:28px">Katka</td><td class="n">800</td></tr>
+          <tr><td style="padding-left:28px">Marek</td><td class="n">1 200</td></tr>
+          <tr class="total"><td>Celkový součet</td><td class="n">4 800</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>VertiPaq hierarchii rodič/potomek nativně zpracovat neumí. V DAX ji proto rozložíme na běžné sloupce, jeden pro každou úroveň, a z nich pak postavíme obyčejnou hierarchii. Postup ukazují následující sekce.</div></div>
+    </div>
+
+    <!-- 6.6 -->
+    <div class="section" id="sec-path" data-toc="Funkce PATH">
+      <div class="section-header"><div class="section-num">6.6</div><h2>Funkce PATH</h2></div>
+      <p>Funkce <code>PATH</code> rekurzivně prochází vazby rodič → potomek a pro každý řádek sestaví celou cestu od kořene až k danému uzlu. Zadáte jí sloupec s ID uzlu a sloupec s ID rodiče. Tabulku s hierarchií budeme v kódu značit <code>PC</code> (parent/child).</p>
+
+      <div class="code-block"><pre>
+Path =
+PATH ( PC[NodeId], PC[ParentNodeID] )
+</pre></div>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th class="n">NodeId</th><th>Node</th><th class="n">ParentNodeID</th><th>Path</th></tr></thead>
+        <tbody>
+          <tr><td class="n">1</td><td>Jana</td><td class="n"></td><td>1</td></tr>
+          <tr><td class="n">2</td><td>Zdena</td><td class="n">1</td><td>1|2</td></tr>
+          <tr><td class="n">3</td><td>Julie</td><td class="n">1</td><td>1|3</td></tr>
+          <tr><td class="n">4</td><td>Kryštof</td><td class="n">2</td><td>1|2|4</td></tr>
+          <tr><td class="n">5</td><td>Vojta</td><td class="n">2</td><td>1|2|5</td></tr>
+          <tr><td class="n">6</td><td>Pavel</td><td class="n"></td><td>6</td></tr>
+          <tr><td class="n">7</td><td>Marek</td><td class="n">6</td><td>6|7</td></tr>
+          <tr><td class="n">8</td><td>Katka</td><td class="n">6</td><td>6|8</td></tr>
+          <tr><td class="n">9</td><td>Jakub</td><td class="n">6</td><td>6|9</td></tr>
+        </tbody>
+      </table></div>
+      <p class="table-caption">Počítaný sloupec Path v tabulce PC.</p>
+
+      <ul>
+        <li><strong>Výsledek je text.</strong> ID od kořene k uzlu jsou oddělená svislítkem, například <code>1|2|4</code> znamená Jana › Zdena › Kryštof.</li>
+        <li><strong>Kořen nemá rodiče.</strong> Má prázdný <code>ParentNodeID</code> a jeho cesta obsahuje jen jeho vlastní ID.</li>
+      </ul>
+
+      <p>S hotovou cestou pracují další funkce pro hierarchie rodič/potomek:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Funkce</th><th>Co vrací</th></tr></thead>
+        <tbody>
+          <tr><td><code>PATHLENGTH ( cesta )</code></td><td>počet prvků v cestě, tedy hloubku uzlu</td></tr>
+          <tr><td><code>PATHITEM ( cesta, pozice, typ )</code></td><td>prvek na zadané pozici, počítáno od kořene</td></tr>
+          <tr><td><code>PATHITEMREVERSE ( cesta, pozice, typ )</code></td><td>prvek na zadané pozici, počítáno od konce cesty</td></tr>
+          <tr><td><code>PATHCONTAINS ( cesta, hodnota )</code></td><td>TRUE, pokud cesta obsahuje dané ID</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Podrobný popis všech funkcí najdete v dokumentaci Microsoft Learn v článku <em>Understanding functions for parent-child hierarchies in DAX</em>. Funkce PATH jsou zároveň výjimkou z pravidla, že počítané sloupce patří spíš do Power Query (<a href="kapitola_08_optimalizace.html">kapitola 8</a>): rekurzi v DAX vyřešíte mnohem snáz.</div></div>
+    </div>
+
+    <!-- 6.7 -->
+    <div class="section" id="sec-hloubka" data-toc="Hloubka uzlu a listy">
+      <div class="section-header"><div class="section-num">6.7</div><h2>Hloubka uzlu a listy</h2></div>
+      <p>Z cesty snadno zjistíte, na které úrovni uzel leží: <code>PATHLENGTH</code> vrátí počet prvků cesty. Jana má cestu <code>1</code>, a tedy hloubku 1. Kryštof má cestu <code>1|2|4</code> a hloubku 3.</p>
+
+      <div class="code-block"><pre>
+NodeDepth =
+PATHLENGTH ( PC[Path] )
+</pre></div>
+
+      <p>Druhý užitečný sloupec říká, zda je uzel list. Spočítá, kolik řádků tabulky má aktuální uzel jako svého rodiče. Nula znamená, že uzel žádné podřízené nemá.</p>
+
+      <div class="code-block"><pre>
+IsLeaf =
+CALCULATE (
+    COUNTROWS ( PC ),
+    ALL ( PC ),
+    PC[ParentNodeID] = EARLIER ( PC[NodeId] )
+) = 0
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>ALL ( PC )</strong>Počítaný sloupec běží v kontextu řádku, který <code>CALCULATE</code> převede na filtr (přechod kontextu). <code>ALL</code> tento filtr odstraní, takže se počítá nad celou tabulkou.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>EARLIER ( PC[NodeId] )</strong>Podmínka prochází řádky tabulky a <code>EARLIER</code> se vrací k řádku, pro který se sloupec právě počítá. Hledají se tedy řádky, jejichž rodičem je aktuální uzel.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>= 0</strong>Když žádný takový řádek není, vrátí <code>COUNTROWS</code> BLANK, který se při porovnání s nulou chová jako 0. Výsledek je TRUE, uzel je list.</div></div>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 780 340" role="img" aria-labelledby="dg-k08-listy">
+          <title id="dg-k08-listy">Stejný strom s vyznačenými úrovněmi 1 až 3: listy Julie, Kryštof, Vojta, Marek, Katka a Jakub jsou zelené, uzly Jana, Pavel a Zdena ne</title>
+          <path class="line" d="M115,154 V177 M60,177 H170 M60,177 V200 M170,177 V200"/>
+          <path class="line" d="M192,64 V87 M115,87 H270 M115,87 V110 M270,87 V110"/>
+          <path class="line" d="M500,64 V87 M390,87 H610 M390,87 V110 M500,87 V110 M610,87 V110"/>
+          <rect class="box-navy" x="142" y="20" width="100" height="44" rx="6"/>
+          <text class="t-head t-light" x="192" y="47" text-anchor="middle">Jana</text>
+          <rect class="box" x="65" y="110" width="100" height="44" rx="6"/>
+          <text class="t-head" x="115" y="137" text-anchor="middle">Zdena</text>
+          <rect class="box-ok" x="220" y="110" width="100" height="44" rx="6"/>
+          <text class="t-head" x="270" y="137" text-anchor="middle">Julie</text>
+          <rect class="box-ok" x="10" y="200" width="100" height="44" rx="6"/>
+          <text class="t-head" x="60" y="227" text-anchor="middle">Kryštof</text>
+          <rect class="box-ok" x="120" y="200" width="100" height="44" rx="6"/>
+          <text class="t-head" x="170" y="227" text-anchor="middle">Vojta</text>
+          <rect class="box-navy" x="450" y="20" width="100" height="44" rx="6"/>
+          <text class="t-head t-light" x="500" y="47" text-anchor="middle">Pavel</text>
+          <rect class="box-ok" x="340" y="110" width="100" height="44" rx="6"/>
+          <text class="t-head" x="390" y="137" text-anchor="middle">Marek</text>
+          <rect class="box-ok" x="450" y="110" width="100" height="44" rx="6"/>
+          <text class="t-head" x="500" y="137" text-anchor="middle">Katka</text>
+          <rect class="box-ok" x="560" y="110" width="100" height="44" rx="6"/>
+          <text class="t-head" x="610" y="137" text-anchor="middle">Jakub</text>
+          <text class="t-small" x="700" y="46">1. úroveň</text>
+          <text class="t-small" x="700" y="136">2. úroveň</text>
+          <text class="t-small" x="700" y="226">3. úroveň</text>
+          <rect class="box-ok" x="10" y="290" width="28" height="22" rx="4"/>
+          <text x="48" y="306">list = IsLeaf je TRUE (nemá podřízené)</text>
+          <rect class="box" x="370" y="290" width="28" height="22" rx="4"/>
+          <text x="408" y="306">uzel = má podřízené, IsLeaf je FALSE</text>
+        </svg>
+        <figcaption>Zelené jsou listy (IsLeaf = TRUE). Zdena je uzel ve 2. úrovni, Kryštof a Vojta leží ve 3.</figcaption>
+      </figure>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Node</th><th>Path</th><th class="n">NodeDepth</th><th>IsLeaf</th></tr></thead>
+        <tbody>
+          <tr><td>Jana</td><td>1</td><td class="n">1</td><td>FALSE</td></tr>
+          <tr><td>Zdena</td><td>1|2</td><td class="n">2</td><td>FALSE</td></tr>
+          <tr><td>Julie</td><td>1|3</td><td class="n">2</td><td>TRUE</td></tr>
+          <tr><td>Kryštof</td><td>1|2|4</td><td class="n">3</td><td>TRUE</td></tr>
+          <tr><td>Vojta</td><td>1|2|5</td><td class="n">3</td><td>TRUE</td></tr>
+          <tr><td>Pavel</td><td>6</td><td class="n">1</td><td>FALSE</td></tr>
+          <tr><td>Marek</td><td>6|7</td><td class="n">2</td><td>TRUE</td></tr>
+          <tr><td>Katka</td><td>6|8</td><td class="n">2</td><td>TRUE</td></tr>
+          <tr><td>Jakub</td><td>6|9</td><td class="n">2</td><td>TRUE</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+
+    <!-- 6.8 -->
+    <div class="section" id="sec-urovne" data-toc="Sloupce pro úrovně">
+      <div class="section-header"><div class="section-num">6.8</div><h2>Sloupce pro úrovně <span class="badge-adv">Pokročilé</span></h2></div>
+      <p>Teď rekurzivní strukturu „rozbalíme“ do běžných sloupců. Pro každou úroveň vznikne jeden počítaný sloupec. <code>PATHITEM</code> vytáhne z cesty ID na dané pozici a <code>LOOKUPVALUE</code> k němu najde jméno uzlu.</p>
+
+      <div class="code-block"><pre>
+Level1 =
+LOOKUPVALUE (
+    PC[Node],
+    PC[NodeId],
+    PATHITEM ( PC[Path], 1, INTEGER )
+)
+</pre></div>
+
+      <p>Třetí argument <code>INTEGER</code> říká, že se prvek cesty má vrátit jako číslo. Bez něj by <code>PATHITEM</code> vrátil text a ten by se s číselným <code>NodeId</code> neshodoval.</p>
+
+      <p>U druhé a další úrovně je potřeba ošetřit kratší cesty. Julie má cestu jen <code>1|3</code>, třetí položku tedy nemá. V takovém případě sloupec převezme hodnotu z úrovně nad sebou:</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Level2</button>
+          <button class="tab-btn" type="button">Level3</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+Level2 =
+IF (
+    PATHLENGTH ( PC[Path] ) &gt;= 2,
+    LOOKUPVALUE (
+        PC[Node],
+        PC[NodeId],
+        PATHITEM ( PC[Path], 2, INTEGER )
+    ),
+    PC[Level1]
+)
+</pre></div>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+Level3 =
+IF (
+    PATHLENGTH ( PC[Path] ) &gt;= 3,
+    LOOKUPVALUE (
+        PC[Node],
+        PC[NodeId],
+        PATHITEM ( PC[Path], 3, INTEGER )
+    ),
+    PC[Level2]
+)
+</pre></div>
+          <p>Stejným způsobem pokračujete až k nejhlubší úrovni, kterou data mají.</p>
+        </div>
+      </div>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Node</th><th>Path</th><th>Level1</th><th>Level2</th><th>Level3</th></tr></thead>
+        <tbody>
+          <tr><td>Jana</td><td>1</td><td>Jana</td><td>Jana</td><td>Jana</td></tr>
+          <tr><td>Zdena</td><td>1|2</td><td>Jana</td><td>Zdena</td><td>Zdena</td></tr>
+          <tr><td>Julie</td><td>1|3</td><td>Jana</td><td>Julie</td><td>Julie</td></tr>
+          <tr><td>Kryštof</td><td>1|2|4</td><td>Jana</td><td>Zdena</td><td>Kryštof</td></tr>
+          <tr><td>Vojta</td><td>1|2|5</td><td>Jana</td><td>Zdena</td><td>Vojta</td></tr>
+          <tr><td>Pavel</td><td>6</td><td>Pavel</td><td>Pavel</td><td>Pavel</td></tr>
+          <tr><td>Marek</td><td>6|7</td><td>Pavel</td><td>Marek</td><td>Marek</td></tr>
+          <tr><td>Katka</td><td>6|8</td><td>Pavel</td><td>Katka</td><td>Katka</td></tr>
+          <tr><td>Jakub</td><td>6|9</td><td>Pavel</td><td>Jakub</td><td>Jakub</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Ze sloupců Level1, Level2 a Level3 už složíte obyčejnou hierarchii (sekce 6.2). Opakování jména v nižších úrovních ale zatím znamená, že by matice pod Julií ukázala ještě jednou Julii. To vyřeší míra v další sekci.</div></div>
+    </div>
+
+    <!-- 6.9 -->
+    <div class="section" id="sec-browse" data-toc="Metrika procházení hloubky">
+      <div class="section-header"><div class="section-num">6.9</div><h2>Metrika procházení hloubky <span class="badge-adv">Pokročilé</span></h2></div>
+      <p>Poslední krok je míra, která pozná, jak hluboko je matice v dané buňce rozbalená, a pod listy hodnotu nezobrazí. Matice řádky s prázdnou hodnotou skryje, takže se listy přestanou rozbalovat.</p>
+
+      <div class="code-block"><pre>
+BrowseDepth =
+ISFILTERED ( PC[Level1] )
+    + ISFILTERED ( PC[Level2] )
+    + ISFILTERED ( PC[Level3] )
+    -- + … další úrovně
+    + ISFILTERED ( PC[LevelN] )
+</pre></div>
+
+      <div class="code-block"><pre>
+PCAmount =
+IF (
+    [BrowseDepth] &lt;= MIN ( PC[NodeDepth] ),
+    SUM ( 'Var'[Amount] ),
+    BLANK ()
+)
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>BrowseDepth</strong>Sečte, kolik sloupců Level1 … LevelN je v buňce filtrovaných. TRUE se při sčítání chová jako 1, takže na řádku Jana vyjde 1, na řádku Jana › Zdena 2 a na řádku Jana › Zdena › Kryštof 3.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>PCAmount</strong>Porovná hloubku rozbalení s hloubkou uzlů v buňce. Hodnotu ukáže jen tehdy, když úroveň matice nesahá hlouběji než uzel. Částky se sčítají z tabulky s hodnotami (v příkladu se jmenuje <code>Var</code>), kterou filtruje tabulka PC.</div></div>
+
+      <h3>Proč se Julie dál nerozbalí</h3>
+      <p>Pod řádkem Jana › Julie by matice na 3. úrovni ukázala opět „Julie“ (Level3 = Level2). V této buňce je <code>BrowseDepth</code> = 3, ale jediný řádek, který filtrem projde, je Julie s <code>NodeDepth</code> = 2. Podmínka 3 ≤ 2 neplatí, míra vrátí BLANK a matice řádek nezobrazí. Stejně dopadne Katka i ostatní listy. Výsledkem je matice z <a href="#sec-rekurze">sekce 6.5</a>: Jana a Pavel se rozbalí, listy už ne.</p>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><code>BrowseDepth</code> musí obsahovat všechny sloupce úrovní, které v hierarchii používáte. Když přidáte do tabulky další úroveň (Level4), doplňte ji i do této míry.</div></div>
+    </div>
+
+    <!-- 6.10 -->
+    <div class="section" id="sec-ranking" data-toc="Pořadí (ranking)">
+      <div class="section-header"><div class="section-num">6.10</div><h2>Pořadí (ranking)</h2></div>
+      <p>Hierarchie řadí data do úrovní, pořadí (ranking) je řadí podle hodnoty: nejdražší produkt, nejprodávanější kategorie, první nákup zákazníka. V reportech se pořadí hodí pro žebříčky, pro výběr TOP N i pro rozlišení prvních a opakovaných nákupů.</p>
+      <p>Pro pořadí má DAX funkci <code>RANKX</code>. Nejdřív si ale pořadí spočítáme sami, protože z vlastního výpočtu je dobře vidět, co RANKX dělá a jak zachází se shodnými hodnotami. Sekce má čtyři části:</p>
+      <ul>
+        <li><strong>pořadí vlastním výpočtem:</strong> počet dražších produktů + 1,</li>
+        <li><strong>starší zápis s EARLIER:</strong> se kterým se potkáte ve starších modelech,</li>
+        <li><strong>RANKX:</strong> v počítaném sloupci a v míře,</li>
+        <li><strong>pořadí uvnitř skupiny:</strong> očíslování nákupů každého zákazníka.</li>
+      </ul>
+
+      <h3>Pořadí vlastním výpočtem</h3>
+      <p>Pořadí produktu podle ceny se dá spočítat i bez speciální funkce. Úvaha je prostá: pořadí = počet dražších produktů + 1.</p>
+
+      <div class="code-block" data-title="počítaný sloupec"><pre>
+Products[RankOnPrice] =
+VAR CurrentListPrice = Products[ListPrice]
+RETURN
+    COUNTROWS (
+        FILTER (
+            Products,
+            Products[ListPrice] &gt; CurrentListPrice
+        )
+    ) + 1
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Nejprve cena současného řádku</strong>VAR uloží ListPrice řádku, pro který se sloupec právě počítá.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Poté podle ní filtrujeme</strong>FILTER nechá jen dražší produkty, COUNTROWS je spočítá a přičteme 1.</div></div>
+
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Produkt</th><th class="n">ListPrice</th><th class="n">RankOnPrice</th></tr></thead>
+        <tbody>
+          <tr><td>A</td><td class="n">3 578,27</td><td class="n">1</td></tr>
+          <tr><td>B</td><td class="n">3 578,27</td><td class="n">1</td></tr>
+          <tr><td>C</td><td class="n">3 399,99</td><td class="n">3</td></tr>
+          <tr><td>D</td><td class="n">2 443,35</td><td class="n">4</td></tr>
+          <tr><td>E</td><td class="n">2 443,35</td><td class="n">4</td></tr>
+          <tr><td>F</td><td class="n">2 384,07</td><td class="n">6</td></tr>
+        </tbody>
+      </table></div>
+
+      <p>Produkty A a B mají stejnou cenu, a tedy stejné pořadí 1. Produkt C má před sebou dva dražší produkty, proto dostane pořadí 3 a pořadí 2 se přeskočí.</p>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Stejná cena = stejné pořadí, další pořadí se přeskočí (1, 1, 3). Stejný výsledek dá funkce <code>RANKX</code> (viz <a href="#sec-rankx">RANKX níže</a>):</div></div>
+
+      <div class="code-block"><pre>
+Ranking =
+RANKX (
+    Products,
+    Products[ListPrice]
+)
+</pre></div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Varianta s ALL: pořadí bez přeskakování</div>
+        <div class="collapsible-body">
+          <p>Pokud ve FILTER místo celé tabulky Products procházíte jen jedinečné ceny, počítáte <em>různé</em> vyšší ceny, ne dražší produkty:</p>
+          <div class="code-block"><pre>
+Products[RankOnPrice] =
+VAR CurrentListPrice = Products[ListPrice]
+VAR AllPrices = ALL ( Products[ListPrice] )
+RETURN
+    COUNTROWS (
+        FILTER (
+            AllPrices,
+            Products[ListPrice] &gt; CurrentListPrice
+        )
+    ) + 1
+</pre></div>
+          <p>Shodné ceny se tu započítají jen jednou, takže pořadí se nepřeskakuje: A a B mají 1, C 2, D a E 3, F 4. Takové řazení odpovídá volbě DENSE ve funkci RANKX.</p>
+        </div>
+      </div>
+
+      <h3 id="sec-earlier">Starší zápis s EARLIER <span class="badge-adv">Pokročilé</span></h3>
+      <p>Stejný výpočet se dříve psal bez proměnné, pomocí funkce <code>EARLIER</code>. Setkáte se s ním ve starších modelech a návodech:</p>
+
+      <div class="code-block" data-title="počítaný sloupec"><pre>
+Products[RankOnPrice] =
+COUNTROWS (
+    FILTER (
+        Products,
+        Products[ListPrice]
+            &gt; EARLIER ( Products[ListPrice] )
+    )
+) + 1
+</pre></div>
+
+      <p>Ve vzorci existují <strong>dva kontexty řádku</strong> nad stejnou tabulkou:</p>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>1. kontext řádku</strong>Počítaný sloupec, tedy aktuální produkt, pro který se pořadí počítá.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>2. kontext řádku</strong>FILTER, který prochází všechny řádky Products.</div></div>
+
+      <p>Zápis <code>Products[ListPrice]</code> uvnitř FILTER patří k vnitřnímu, druhému kontextu. Na cenu z vnějšího kontextu se dostanete jen přes <code>EARLIER</code>.</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>EARLIER</h4>
+          <div class="sub">předchozí kontext řádku</div>
+          <ul>
+            <li>Vrátí hodnotu sloupce z předchozího (vnějšího) kontextu řádku.</li>
+            <li>Druhý, nepovinný parametr určuje, o kolik kontextů se má vrátit. Výchozí je 1.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>Lepší využít proměnné</h4>
+          <div class="sub">VAR z prvního příkladu dělá totéž</div>
+          <ul>
+            <li>Proměnná uloží cenu aktuálního řádku dřív, než FILTER začne procházet tabulku.</li>
+            <li>Zápis je čitelnější a nemusíte počítat kontexty.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div><code>EARLIER ( Products[ListPrice] )</code> = cena produktu, pro který se počítá sloupec. <code>Products[ListPrice]</code> = cena řádku, který právě prochází FILTER.</div></div>
+
+      <h3 id="sec-rankx">RANKX v počítaném sloupci a v míře</h3>
+      <p><code>RANKX ( tabulka, výraz )</code> vrátí pořadí výrazu pro aktuální kontext mezi všemi řádky tabulky. Výraz se vyhodnotí pro každý řádek tabulky a výsledky se seřadí. Výchozí řazení je sestupné, takže nejvyšší hodnota má pořadí 1.</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">V tabulce (počítaný sloupec)</button>
+          <button class="tab-btn" type="button">❌ V míře bez ALL</button>
+          <button class="tab-btn" type="button">✅ V míře s ALL</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block good"><pre>
+Rank =
+RANKX ( 'product', [Sales] )
+</pre></div>
+          <p>Funguje. Počítaný sloupec se vyhodnocuje bez filtrů z vizuálu, takže RANKX iteruje všechny produkty tabulky a pro každý spočítá míru [Sales].</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block bad"><pre>
+Rank =
+RANKX ( 'product', [Sales] )
+</pre></div>
+          <p>V míře vrací všude 1. Vizuál s produkty na řádcích nechá v kontextu filtru každé buňky jen jeden produkt. RANKX tak řadí tabulku o jednom řádku a ten je vždy první.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block good"><pre>
+Rank =
+RANKX (
+    ALL ( 'product' ),
+    [Sales]
+)
+</pre></div>
+          <p><code>ALL</code> odebere filtry z tabulky produktů, takže RANKX porovnává aktuální produkt se všemi ostatními. Funkci ALL podrobně vysvětluje <a href="kapitola_05_calculate.html">kapitola 5</a>.</p>
+        </div>
+      </div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>V míře je potřeba odebrat filtry: <code>RANKX ( ALL ( 'product' ), [Sales] )</code>. Jinak je v kontextu jen jeden produkt a ten je vždy první.</div></div>
+
+      <h3 id="sec-rankx-skupina">Pořadí uvnitř skupiny <span class="badge-adv">Pokročilé</span></h3>
+      <p>Někdy nechcete pořadí v celé tabulce, ale v rámci skupiny. Například očíslovat nákupy každého zákazníka: jeho první nákup, druhý, třetí … Tabulka transakcí <code>rfa</code> má sloupce <code>customer_id</code> a <code>date</code>.</p>
+
+      <div class="code-block" data-title="počítaný sloupec v tabulce rfa"><pre>
+transaction_order =
+RANKX (
+    FILTER (
+        rfa,
+        rfa[customer_id] = EARLIER ( rfa[customer_id] )
+    ),
+    rfa[date],
+    ,
+    ASC,
+    SKIP
+)
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Tabulka</strong>Jen transakce stejného zákazníka. FILTER prochází rfa a <code>EARLIER</code> vrací zákazníka z řádku, pro který se sloupec počítá.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Výraz</strong><code>rfa[date]</code>, takže se řadí podle data.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Hodnota a směr</strong>Třetí parametr (hodnota, jejíž pořadí hledáme) je vynechaný, a použije se tedy aktuální řádek. ASC řadí vzestupně, od nejstaršího nákupu.</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Shody: SKIP</strong>Nákupy se stejným datem dostanou stejné pořadí a další pořadí se přeskočí. S volbou DENSE by se nepřeskakovalo.</div></div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div>Počítaný sloupec očísluje nákupy každého zákazníka zvlášť: 1., 2., 3. … Podle něj pak snadno odlišíte první nákupy od opakovaných.</div></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Místo EARLIER můžete i tady zákazníka nejdřív uložit do proměnné, stejně jako v <a href="#sec-ranking">prvním příkladu</a>.</div></div>
+    </div>
+
+    <!-- Ověření -->
+    <div class="section" id="sec-overeni" data-toc="Ověřte si">
+      <div class="section-header"><div class="section-num">✔</div><h2>Ověřte si</h2></div>
+
+      <div class="quiz">
+        <div class="quiz-q">1. Filtr je na sloupci <code>Customer[Education]</code>. Co vrátí <code>ISFILTERED ( Customer[Name] )</code> a co <code>ISCROSSFILTERED ( Customer[Name] )</code>?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><strong>FALSE</strong> a <strong>TRUE</strong>. Na sloupci Name filtr přímo neleží, ale filtr na Education omezí řádky zákazníků, takže Name je křížově filtrovaný.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">2. V míře <code>% of Parent</code> prohodíte pořadí podmínek a jako první testujete <code>ISINSCOPE ( 'Product'[Category] )</code>. Co se stane?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Kategorie je v rozsahu na všech úrovních pod ní, takže první podmínka platí i pro podkategorie a produkty. Míra by pak všude vracela podíl na celku, a ne na nadřazené úrovni. SWITCH proto musí testovat od nejnižší úrovně.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">3. Jakou hodnotu vrátí <code>PATH ( PC[NodeId], PC[ParentNodeID] )</code> pro Vojtu a jakou hloubku má?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Text <code>1|2|5</code> (Jana › Zdena › Vojta). <code>PATHLENGTH</code> z této cesty vrátí 3.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">4. Pavel má v matici 3 200, jeho podřízení Jakub 600, Katka 800 a Marek 1 200. Kolik činí Pavlova vlastní hodnota?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">600. Uzel ukazuje součet potomků plus svá vlastní data: 3 200 − (600 + 800 + 1 200) = 600.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">5. Proč má sloupec Level2 pro Julii hodnotu „Julie“ i ve sloupci Level3?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Julie má cestu <code>1|3</code> o délce 2. Třetí položka neexistuje, a tak Level3 převezme hodnotu z Level2. Aby se pod Julií v matici neobjevila znovu Julie, skryje tento řádek míra <code>PCAmount</code>.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">6. Míra <code>RANKX ( 'product', [Sales] )</code> ukazuje v tabulce produktů u všech řádků 1. Proč a jak to opravit?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Kontext filtru každé buňky nechá jen jeden produkt, takže RANKX řadí tabulku o jednom řádku. Oprava: <code>RANKX ( ALL ( 'product' ), [Sales] )</code>.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">7. Jaké pořadí by produkty A–F z 6.10 dostaly, kdyby se shody nepřeskakovaly (DENSE)?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">A 1, B 1, C 2, D 3, E 3, F 4. Se SKIP (výchozí chování) je to 1, 1, 3, 4, 4, 6.</div>
+      </div>
+    </div>
+
+    <div class="collapsible">
+      <div class="collapsible-header">Kam dál – doporučené zdroje</div>
+      <div class="collapsible-body">
+        <ul>
+          <li><a href="https://learn.microsoft.com/dax/understanding-functions-for-parent-child-hierarchies-in-dax" target="_blank" rel="noopener">Microsoft Learn: Understanding functions for parent-child hierarchies in DAX</a> – přehled funkcí PATH, PATHLENGTH, PATHITEM, PATHITEMREVERSE a PATHCONTAINS na jednom příkladu</li>
+          <li><a href="https://learn.microsoft.com/dax/isinscope-function-dax" target="_blank" rel="noopener">Microsoft Learn: ISINSCOPE</a> – dokumentace funkce pro procenta z nadřazené úrovně</li>
+          <li><a href="https://dax.guide/path/" target="_blank" rel="noopener">dax.guide: PATH</a> a <a href="https://dax.guide/isinscope/" target="_blank" rel="noopener">ISINSCOPE</a> – syntaxe, poznámky a ukázky</li>
+          <li><a href="https://learn.microsoft.com/dax/rankx-function-dax" target="_blank" rel="noopener">Microsoft Learn: RANKX</a> – pořadí v míře i v počítaném sloupci</li>
+          <li><a href="https://www.daxpatterns.com/parent-child-hierarchies/" target="_blank" rel="noopener">DAX Patterns: Parent-child hierarchies</a> – vzor od SQLBI pro hierarchie rodič/potomek včetně skrývání listů</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout success"><div class="callout-icon">✅</div><div><strong>Procvičte si:</strong> <a href="cviceni_04_hierarchie.html">Cvičení 4: Hierarchie a pořadí</a> nad databází AdventureWorks DW 2019.</div></div>
+
+    <div class="summary">
+      <h3>Shrnutí</h3>
+      <ul>
+        <li><code>ISFILTERED</code> je TRUE jen u sloupce s filtrem. <code>ISCROSSFILTERED</code> je TRUE i u ostatních sloupců tabulky a u tabulek, kam filtr po relaci doteče.</li>
+        <li>Přirozená hierarchie má pevný počet úrovní a všechny její sloupce musí být ve stejné tabulce (případně je dotáhne <code>RELATED</code>).</li>
+        <li><code>ISINSCOPE</code> řekne, na které úrovni matice buňka leží. Procento z nadřazené kategorie pak vybere správný jmenovatel přes <code>SWITCH</code>, testovaný od nejnižší úrovně.</li>
+        <li>Hierarchii rodič/potomek VertiPaq nativně neumí. <code>PATH</code> sestaví cestu, <code>PATHLENGTH</code> hloubku a <code>PATHITEM</code> s <code>LOOKUPVALUE</code> sloupce pro úrovně.</li>
+        <li>Míra <code>BrowseDepth</code> s podmínkou na hloubku uzlu zajistí, že se listy v matici dál nerozbalují.</li>
+        <li>Pořadí = počet vyšších hodnot + 1. Hodnotu aktuálního řádku uložte do proměnné, <code>EARLIER</code> je starší a hůř čitelná cesta.</li>
+        <li><code>RANKX</code> v míře potřebuje <code>ALL</code>, jinak vrací všude 1. S <code>FILTER</code> a <code>EARLIER</code> umí pořadí uvnitř skupiny.</li>
+      </ul>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

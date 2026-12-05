@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Optimalizace — Cvičení</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu cvičení, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">Cvičení 6 / 7 · ke kapitole 8</div>
+      <h1>Optimalizace: měření a velikost modelu</h1>
+      <div class="hero-subtitle">Najdete nejpomalejší vizuál Analyzátorem výkonu, porovnáte dvě verze míry v DAX Studiu a VertiPaq Analyzerem zjistíte, co v modelu zabírá nejvíc místa.</div>
+      <div class="hero-meta"><span>⏱ cca 30–45 minut</span><span>🗄️ GOC644_cviceni.pbix z cvičení 5</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>V tomto cvičení</h3>
+      <ul>
+        <li>změříte vizuály Analyzátorem výkonu a přečtete, kde se ztrácí čas,</li>
+        <li>v DAX Studiu porovnáte <code>IF</code> v iterátoru s filtrem v <code>CALCULATE</code>,</li>
+        <li>VertiPaq Analyzerem najdete největší tabulky a sloupce a vysvětlíte, proč jsou velké,</li>
+        <li>model zmenšíte a změnu znovu změříte.</li>
+      </ul>
+    </div>
+
+    <div class="callout info"><div class="callout-icon">ℹ️</div><div><strong>Co budete potřebovat:</strong> nainstalované <a href="https://daxstudio.org/" target="_blank" rel="noopener">DAX Studio</a> (zdarma). Spustíte ho z Power BI Desktopu na kartě <em>Externí nástroje</em> a připojí se rovnou k otevřenému souboru. Časy měření se liší podle počítače a model AdventureWorks je malý, takže počítejte s milisekundami. Sledujte hlavně poměry a strukturu dotazů, ne přesná čísla.</div></div>
+
+    <!-- 1 -->
+    <div class="section" id="sec-analyzator" data-toc="Analyzátor výkonu">
+      <div class="section-header"><div class="section-num">1</div><h2>Analyzátor výkonu</h2></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Testovací stránka</strong>Přidejte novou stránku a na ni: matici s hierarchií Produkt v řádcích, <code>CalendarYear</code> ve sloupcích a mírami <code>Total Sales</code>, <code>% of Category (Produkt)</code> a <code>Product Rank</code>; kartu s <code>Total Sales</code>; průřez podle země.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Záznam</strong>Na kartě Optimalizovat otevřete <em>Analyzátor výkonu</em>, klikněte na <em>Spustit nahrávání</em> a pak na <em>Aktualizovat vizuály</em>. Potom v průřezu vyberte jinou zemi a nahrávání zastavte (<a href="kapitola_08_optimalizace.html">kapitola 8</a>).</div></div>
+
+      <div class="task" id="ukol-6-1">
+        <div class="task-title"><span class="task-num">Úkol 6.1</span>Kde se ztrácí čas</div>
+        <p>Který vizuál trval nejdéle? Rozbalte ho: kolik času připadlo na <em>Dotaz DAX</em>, na <em>Vizuální zobrazení</em> a na <em>Jiné</em>? Co z toho můžete ovlivnit zápisem DAX?</p>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">Nejdéle obvykle trvá matice, protože pro každou buňku počítá tři míry a <code>Product Rank</code> navíc spočítá tržby všech produktů. Zápisem DAX ovlivníte jen <em>Dotaz DAX</em>. <em>Vizuální zobrazení</em> závisí na tom, kolik buněk se kreslí. <em>Jiné</em> je čekání na ostatní vizuály, protože se dotazy posílají postupně. Pokud je Dotaz DAX velký, zkopírujte ho tlačítkem <em>Kopírovat dotaz</em> a rozeberte v DAX Studiu.</div>
+      </div>
+    </div>
+
+    <!-- 2 -->
+    <div class="section" id="sec-dax-studio" data-toc="IF v iterátoru">
+      <div class="section-header"><div class="section-num">2</div><h2>IF v iterátoru, nebo filtr? <span class="badge-adv">Pokročilé</span></h2></div>
+
+      <div class="task" id="ukol-6-2">
+        <div class="task-title"><span class="task-num">Úkol 6.2</span>Dvě míry se stejným výsledkem</div>
+        <p>Napište dvě míry s tržbami jen za řádky prodejů nad 1 000: <code>Sales over 1000 IF</code> s <code>IF</code> uvnitř <code>SUMX</code> a <code>Sales over 1000 Filter</code> s podmínkou v <code>CALCULATE</code>.</p>
+        <div class="check-value"><strong>Kontrola:</strong> obě míry 25 810 527,30 (11 348 řádků)</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <div class="code-block" data-title="míry"><pre>
+Sales over 1000 IF =
+SUMX (
+    FactInternetSales,
+    IF ( FactInternetSales[SalesAmount] &gt; 1000, FactInternetSales[SalesAmount] )
+)
+
+Sales over 1000 Filter =
+CALCULATE (
+    [Total Sales],
+    FactInternetSales[SalesAmount] &gt; 1000
+)
+</pre></div>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-6-3">
+        <div class="task-title"><span class="task-num">Úkol 6.3</span>Server Timings v DAX Studiu</div>
+        <p>V DAX Studiu zapněte na pásu <em>Server Timings</em> a spusťte postupně oba dotazy. Porovnejte počet dotazů do Storage Engine, poměr času FE a SE a text dotazů xmSQL. Ve kterém se objeví <code>CallbackDataID</code>?</p>
+        <div class="code-block" data-lang="DAX" data-title="dotaz v DAX Studiu (pro druhou míru změňte název)"><pre>
+EVALUATE
+SUMMARIZECOLUMNS (
+    DimProduct[EnglishProductName],
+    "Sales", [Sales over 1000 IF]
+)
+</pre></div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <p>U verze s <code>IF</code> obvykle uvidíte v xmSQL <code>CallbackDataID</code>: Storage Engine si pro každý řádek volá Formula Engine, protože podmínku <code>IF</code> neumí vyhodnotit sám. Verze s filtrem pošle podmínku přímo do Storage Engine jako <code>WHERE</code> a žádné zpětné volání nepotřebuje (<a href="kapitola_08_optimalizace.html#sec-fe-se">kapitola 8.6</a>).</p>
+          <p>Na 60 tisících řádcích je rozdíl v milisekundách. Na stovkách milionů řádků rozhoduje o sekundách, a proto se vyplatí psát filtr i tam, kde je to zatím jedno. Výsledek se může lišit podle verze Power BI: engine se zlepšuje a některé jednoduché <code>IF</code> už umí převést sám.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3 -->
+    <div class="section" id="sec-vertipaq" data-toc="VertiPaq Analyzer">
+      <div class="section-header"><div class="section-num">3</div><h2>Co zabírá místo: VertiPaq Analyzer</h2></div>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>View Metrics</strong>V DAX Studiu na kartě <em>Advanced</em> klikněte na <em>View Metrics</em>. Dole se otevře VertiPaq Analyzer se záložkami Tables, Columns a Relationships (<a href="kapitola_08_optimalizace.html#sec-nastroje">kapitola 8.7</a>).</div></div>
+
+      <div class="task" id="ukol-6-4">
+        <div class="task-title"><span class="task-num">Úkol 6.4</span>Největší tabulka a sloupce</div>
+        <p>Na záložce Tables seřaďte tabulky podle velikosti (<em>Total Size</em>). Která je největší? Na záložce Columns najděte tři největší sloupce. Jakou mají kardinalitu sloupce <code>SalesOrderNumber</code>, <code>CustomerKey</code> a <code>SalesAmount</code> ve <code>FactInternetSales</code>?</p>
+        <div class="check-value"><strong>Kontrola kardinality:</strong> SalesOrderNumber 27 659, CustomerKey 18 484, SalesAmount jen 42</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">
+          <p>Největší je <code>FactInternetSales</code>, pokud jste ve cvičení 5 nenačetli <code>FactProductInventory</code> se 776 286 řádky. Mezi největšími sloupci bývá <code>SalesOrderNumber</code>: text s vysokou kardinalitou, takže velký slovník. Pokud jste dělali bonus z cvičení 1, je ještě větší <code>LineKey</code> s 60 398 různými hodnotami, tedy každá hodnota jiná.</p>
+          <p><code>SalesAmount</code> má jen 42 různých hodnot. V internetovém obchodě se kupuje vždy jeden kus a cen je málo, takže sloupec se zkomprimuje výborně, i když má 60 398 řádků. O velikosti rozhoduje kardinalita, ne počet řádků (<a href="kapitola_08_optimalizace.html#sec-vertipaq-engine">kapitola 8.4</a>).</p>
+        </div>
+      </div>
+
+      <div class="task" id="ukol-6-5">
+        <div class="task-title"><span class="task-num">Úkol 6.5</span>Zmenšete model</div>
+        <p>Najděte v modelu sloupce, které žádná míra ani vizuál nepotřebují, a odstraňte je (počítané sloupce v DAX, ostatní v Power Query). Model znovu změřte. O kolik se zmenšil?</p>
+        <button class="hint-toggle" type="button">Zobrazit nápovědu</button>
+        <div class="hint-content">Kandidáti z předchozích cvičení: počítaný sloupec <code>Sales Sum</code> v <code>DimCustomer</code> (cvičení 3), <code>SalesOrderLineNumber</code> a <code>LineKey</code>, pokud nepotřebujete bonus s důvody nákupu, a <code>BirthDate</code>, pokud nepočítáte věk. Zda sloupec nějaká míra používá, zjistíte v zobrazení modelu nebo v Tabular Editoru (<em>Show dependencies</em>).</div>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">Úspora záleží na tom, co jste odstranili. Největší kus ubere <code>LineKey</code>, protože unikátní text se skoro nezkomprimuje. Počítané sloupce v <code>DimCustomer</code> ušetří méně, protože tabulka má jen 18 484 řádků. Skrytí sloupce model nezmenší, zmenší ho jen odstranění.</div>
+      </div>
+
+      <div class="task" id="ukol-6-6">
+        <div class="task-title"><span class="task-num">Úkol 6.6</span>Bonus: cena automatického časového měřítka</div>
+        <p>Dočasně zapněte <em>Automatické datum a čas</em> (Soubor › Možnosti a nastavení › Možnosti › Aktuální soubor › Načtení dat) a model znovu změřte ve VertiPaq Analyzeru. Jaké nové tabulky se objevily a pro které sloupce? Pak volbu zase vypněte.</p>
+        <button class="hint-toggle" type="button">Zobrazit řešení</button>
+        <div class="hint-content">Objeví se skryté tabulky <code>LocalDateTable_…</code> a šablona <code>DateTableTemplate_…</code>. Skrytý kalendář vznikne pro každý sloupec typu datum, který není ve vlastní datumové tabulce označené jako tabulka kalendářních dat: tady pro <code>DimCustomer[BirthDate]</code>. Klíče data ve faktech jsou celá čísla, takže kalendář nedostanou. Každý takový kalendář pokrývá celé roky od nejmenšího po největší datum, u data narození tedy desítky let.</div>
+      </div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Uložte soubor</strong>Soubor › Uložit.</div></div>
+    </div>
+
+    <!-- Kontrolní seznam -->
+    <div class="section" id="sec-hotovo" data-toc="Kontrolní seznam">
+      <div class="section-header"><div class="section-num">✔</div><h2>Kontrolní seznam</h2></div>
+      <div class="summary">
+        <h3>Cvičení je hotové, když</h3>
+        <ul>
+          <li>umíte v Analyzátoru výkonu najít nejpomalejší vizuál a rozlišit čas dotazu DAX a vykreslení,</li>
+          <li>v DAX Studiu jste porovnali obě verze míry <code>Sales over 1000</code> a víte, co znamená <code>CallbackDataID</code>,</li>
+          <li>víte, které tabulky a sloupce jsou v modelu největší a proč,</li>
+          <li>z modelu jste odstranili nepotřebné sloupce a automatické časové měřítko je znovu vypnuté.</li>
+        </ul>
+      </div>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>

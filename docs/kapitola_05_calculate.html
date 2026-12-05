@@ -1,0 +1,1825 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<!-- Povolí jen vlastní app.js a styles.css (funguje i při otevření ze souboru); inline styly kvůli atributům style v kapitolách -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>CALCULATE a tabulkové funkce — GOC644</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<!-- Horní lišta, menu kapitol, obsah v panelu a spodní navigace doplní app.js -->
+<div class="layout">
+  <aside class="sidebar"></aside>
+  <main class="main">
+
+    <div class="chapter-hero">
+      <div class="hero-tag">Téma 5 / 10</div>
+      <h1>CALCULATE a tabulkové funkce</h1>
+      <div class="hero-subtitle">Funkce, které vracejí tabulku, dohledání hodnot z jiných tabulek (RELATED, LOOKUPVALUE), funkce CALCULATE, která jako jediná umí měnit kontext filtru, přechod kontextu a to, jak filtry putují po relacích modelu.</div>
+      <div class="hero-meta"><span>⏱ cca 105–120 minut</span></div>
+    </div>
+
+    <div class="objectives">
+      <h3>Po této kapitole budete umět</h3>
+      <ul>
+        <li>použít tabulkové funkce <code>FILTER</code>, <code>ALL</code>, <code>ALLSELECTED</code>, <code>ALLEXCEPT</code>, <code>VALUES</code>, <code>DISTINCT</code> a <code>RELATEDTABLE</code> a skládat je do sebe,</li>
+        <li>dohledat hodnotu z jiné tabulky přes relaci (<code>RELATED</code>) i bez ní (<code>LOOKUPVALUE</code>) a vědět, kdy použít kterou funkci,</li>
+        <li>zapsat <code>CALCULATE</code> s podmínkou, s <code>FILTER</code> i s modifikátory a předpovědět, které filtry přepíše,</li>
+        <li>poznat přechod kontextu a vědět, proč míra uvnitř iterátoru počítá „po řádcích“,</li>
+        <li>řídit směr filtrů přes relace (<code>CROSSFILTER</code>, <code>TREATAS</code>) a rozumět expandované tabulce.</li>
+      </ul>
+    </div>
+
+    <!-- 5.1 -->
+    <div class="section" id="sec-tabulkove" data-toc="Tabulkové funkce">
+      <div class="section-header"><div class="section-num">5.1</div><h2>Tabulkové funkce: FILTER, ALL, ALLSELECTED, ALLEXCEPT, DISTINCT a VALUES</h2></div>
+      <p class="lead">Tabulková funkce nevrací jedno číslo, ale <strong>tabulku</strong>. Ta sama v sestavě zobrazit nejde, slouží jako vstup pro další funkce: <code>CALCULATE</code>, <code>COUNTROWS</code>, <code>SUMX</code> a další. Tabulkové funkce se dají skládat do sebe, protože každá tabulku přijímá i vrací.</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">FILTER</button>
+          <button class="tab-btn" type="button">ALL</button>
+          <button class="tab-btn" type="button">ALLSELECTED</button>
+          <button class="tab-btn" type="button">ALLEXCEPT</button>
+        </div>
+        <div class="tab-panel">
+          <p><code>FILTER</code> omezí řádky tabulky podle podmínky. Tady spočítáme řádky prodejů, kde se prodalo víc než 5 kusů:</p>
+          <div class="code-block"><pre>
+Big Rows =
+COUNTROWS (
+    FILTER (
+        Sales,
+        Sales[Qty] &gt; 5
+    )
+)
+</pre></div>
+        </div>
+        <div class="tab-panel">
+          <p><code>ALL</code> odstraní filtry a vrátí všechny řádky tabulky nebo všechny hodnoty sloupce. Míra pak ukáže prodej za všechny produkty bez ohledu na to, jaký produkt je vybraný:</p>
+          <div class="code-block"><pre>
+All Sales =
+CALCULATE (
+    [Sales],
+    ALL ( Product )
+)
+</pre></div>
+        </div>
+        <div class="tab-panel">
+          <p><code>ALLSELECTED</code> odstraní filtry, které vznikly uvnitř vizuálu (řádky, sloupce matice), ale ponechá to, co uživatel vybral v průřezech a filtrech. Hodí se pro „celkem za vizuál“, například pro podíl na viditelném celku:</p>
+          <div class="code-block"><pre>
+Visual Total =
+CALCULATE (
+    [Sales],
+    ALLSELECTED ( Product )
+)
+</pre></div>
+        </div>
+        <div class="tab-panel">
+          <p><code>ALLEXCEPT</code> odstraní filtry ze všech sloupců tabulky <em>kromě</em> vyjmenovaných. Míra tak ukáže prodej za celou barvu, i když je vizuál rozpadnutý třeba až na jednotlivé produkty:</p>
+          <div class="code-block"><pre>
+Per Color =
+CALCULATE (
+    [Sales],
+    ALLEXCEPT ( Product, Product[Color] )
+)
+</pre></div>
+        </div>
+      </div>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Funkce</th><th>Co dělá s filtry</th></tr></thead>
+        <tbody>
+          <tr><td><code>FILTER</code></td><td>nic neruší, jen z tabulky ponechá řádky splňující podmínku</td></tr>
+          <tr><td><code>ALL</code></td><td>ruší všechny filtry na zadané tabulce nebo sloupcích</td></tr>
+          <tr><td><code>ALLSELECTED</code></td><td>ruší filtry z vizuálu, výběr v průřezech a panelu filtrů zůstane</td></tr>
+          <tr><td><code>ALLEXCEPT</code></td><td>ruší filtry na celé tabulce kromě vyjmenovaných sloupců</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3 id="sec-values">DISTINCT a VALUES</h3>
+      <p>Další dvě tabulkové funkce se používají velmi často, typicky obalené funkcí <code>COUNTROWS</code>:</p>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>DISTINCT</strong>Vrátí jedinečné hodnoty sloupce, které jsou vidět v aktuálním kontextu filtru.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>VALUES</strong>Totéž, ale navíc může vrátit prázdný řádek pro hodnoty, které na druhé straně relace nemají pár (viz rámeček níže).</div></div>
+
+      <div class="code-block"><pre>
+-- počet barev viditelných v kontextu, bez prázdného řádku
+Colors =
+COUNTROWS ( DISTINCT ( Product[Color] ) )
+
+-- počet barev včetně případného prázdného řádku
+Colors =
+COUNTROWS ( VALUES ( Product[Color] ) )
+</pre></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Prázdný řádek ve <code>VALUES</code> vznikne, když faktová tabulka obsahuje hodnotu, která v dimenzi chybí. Tomu se říká porušená referenční integrita. Jak VertiPaq relace ukládá a které funkce prázdný řádek počítají, probírá navazující kurz GOC6441, <a href="goc6441_04_vertipaq.html#sec-relace-vertipaq">téma 4.9</a>.</div></div>
+    </div>
+
+    <!-- 5.2 -->
+    <div class="section" id="sec-filter" data-toc="FILTER">
+      <div class="section-header"><div class="section-num">5.2</div><h2>Filtrování tabulky: FILTER</h2></div>
+      <p>Následující příklady používají stejnou tabulku Orders s osmi řádky jako kapitola 5. Míra <code>SalesAmount</code> je <code>SUMX ( Orders, Orders[Quantity] * Orders[Price] )</code>.</p>
+
+      <p>Chceme tržbu jen z řádků, kde je cena vyšší než 1:</p>
+      <div class="code-block"><pre>
+Revenue_Filtered =
+SUMX (
+    FILTER ( Orders, Orders[Price] &gt; 1 ),
+    Orders[Quantity] * Orders[Price]
+)
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>FILTER projde tabulku</strong>Vezme řádky Orders, které nechal kontext filtru, a ponechá jen ty, kde platí <code>Price &gt; 1</code>.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>SUMX iteruje výsledek</strong>Pro každý zbylý řádek vynásobí množství cenou a výsledky sečte.</div></div>
+
+      <p>S průřezem <em>Channel = Internet</em> vypadá výpočet takto:</p>
+      <figure class="figure diagram">
+        <svg viewBox="0 0 780 430" role="img" aria-labelledby="dg-k06-filter">
+          <title id="dg-k06-filter">Tabulka Orders: průřez Channel = Internet vyřadí čtyři řádky Store (šedě). Z řádků Internet FILTER vyřadí řádek Green Small s cenou 1 (přeškrtnutý). Do Revenue_Filtered u Green proto vstoupí jen řádek Green Large se 192; matice: Green 320 a 192, Red 222 a 222, celkem 542 a 414.</title>
+          <defs><marker id="dg-k06-arr-f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <text class="t-head" x="20" y="20">Orders</text>
+          <rect class="box-navy" x="20" y="30" width="470" height="26"/>
+          <text class="t-light" x="28" y="48">City</text>
+          <text class="t-light" x="100" y="48">Channel</text>
+          <text class="t-light" x="170" y="48">Color</text>
+          <text class="t-light" x="226" y="48">Size</text>
+          <text class="t-light" x="332" y="48" text-anchor="end">Quantity</text>
+          <text class="t-light" x="382" y="48" text-anchor="end">Price</text>
+          <text class="t-light" x="482" y="48" text-anchor="end">SalesAmount</text>
+          <rect class="box-grey" x="20" y="56" width="470" height="24"/>
+          <text class="t-small" x="28" y="73">Paris</text>
+          <text class="t-small" x="100" y="73">Store</text>
+          <text class="t-small" x="170" y="73">Red</text>
+          <text class="t-small" x="226" y="73">Large</text>
+          <text class="t-small" x="332" y="73" text-anchor="end">1</text>
+          <text class="t-small" x="382" y="73" text-anchor="end">15</text>
+          <text class="t-small" x="482" y="73" text-anchor="end">15</text>
+          <rect class="box-grey" x="20" y="80" width="470" height="24"/>
+          <text class="t-small" x="28" y="97">Paris</text>
+          <text class="t-small" x="100" y="97">Store</text>
+          <text class="t-small" x="170" y="97">Red</text>
+          <text class="t-small" x="226" y="97">Small</text>
+          <text class="t-small" x="332" y="97" text-anchor="end">2</text>
+          <text class="t-small" x="382" y="97" text-anchor="end">13</text>
+          <text class="t-small" x="482" y="97" text-anchor="end">26</text>
+          <rect class="box-grey" x="20" y="104" width="470" height="24"/>
+          <text class="t-small" x="28" y="121">Torino</text>
+          <text class="t-small" x="100" y="121">Store</text>
+          <text class="t-small" x="170" y="121">Green</text>
+          <text class="t-small" x="226" y="121">Large</text>
+          <text class="t-small" x="332" y="121" text-anchor="end">4</text>
+          <text class="t-small" x="382" y="121" text-anchor="end">11</text>
+          <text class="t-small" x="482" y="121" text-anchor="end">44</text>
+          <rect class="box-grey" x="20" y="128" width="470" height="24"/>
+          <text class="t-small" x="28" y="145">New York</text>
+          <text class="t-small" x="100" y="145">Store</text>
+          <text class="t-small" x="170" y="145">Green</text>
+          <text class="t-small" x="226" y="145">Small</text>
+          <text class="t-small" x="332" y="145" text-anchor="end">8</text>
+          <text class="t-small" x="382" y="145" text-anchor="end">9</text>
+          <text class="t-small" x="482" y="145" text-anchor="end">72</text>
+          <rect class="box-fact" x="20" y="152" width="470" height="24"/>
+          <text x="100" y="169">Internet</text>
+          <text x="170" y="169">Red</text>
+          <text x="226" y="169">Large</text>
+          <text x="332" y="169" text-anchor="end">16</text>
+          <text x="382" y="169" text-anchor="end">7</text>
+          <text x="482" y="169" text-anchor="end">112</text>
+          <rect class="box-fact" x="20" y="176" width="470" height="24"/>
+          <text x="100" y="193">Internet</text>
+          <text x="170" y="193">Red</text>
+          <text x="226" y="193">Small</text>
+          <text x="332" y="193" text-anchor="end">22</text>
+          <text x="382" y="193" text-anchor="end">5</text>
+          <text x="482" y="193" text-anchor="end">110</text>
+          <rect class="box-fact" x="20" y="200" width="470" height="24"/>
+          <text x="100" y="217">Internet</text>
+          <text x="170" y="217">Green</text>
+          <text x="226" y="217">Large</text>
+          <text x="332" y="217" text-anchor="end">64</text>
+          <text x="382" y="217" text-anchor="end">3</text>
+          <text x="482" y="217" text-anchor="end">192</text>
+          <rect class="box-bad" x="20" y="224" width="470" height="24"/>
+          <text x="100" y="241">Internet</text>
+          <text x="170" y="241">Green</text>
+          <text x="226" y="241">Small</text>
+          <text x="332" y="241" text-anchor="end">128</text>
+          <text x="382" y="241" text-anchor="end">1</text>
+          <text x="482" y="241" text-anchor="end">128</text>
+          <rect class="box" x="20" y="248" width="470" height="24"/>
+          <text class="t-head" x="28" y="265">Celkem</text>
+          <text class="t-head" x="332" y="265" text-anchor="end">245</text>
+          <text class="t-head" x="382" y="265" text-anchor="end">64</text>
+          <text class="t-head" x="482" y="265" text-anchor="end">699</text>
+          <path class="line-bad" d="M22,236 L488,236"/>
+          <text class="t-small" x="502" y="241">Price = 1 → FILTER řádek vyřadí</text>
+          <rect class="line-accent" x="20" y="200" width="470" height="24"/>
+          <rect class="box" x="20" y="320" width="150" height="80" rx="4"/>
+          <text class="t-head" x="32" y="342">Channel</text>
+          <rect class="hl" x="34" y="355" width="12" height="12"/>
+          <text x="54" y="366">Internet</text>
+          <rect class="box" x="34" y="377" width="12" height="12"/>
+          <text x="54" y="388">Store</text>
+          <text class="t-small" x="20" y="418">Store řádky průřez vyřadil (šedé)</text>
+          <rect class="box-navy" x="420" y="320" width="320" height="26"/>
+          <text class="t-light" x="428" y="338">Color</text>
+          <text class="t-light" x="592" y="338" text-anchor="end">SalesAmount</text>
+          <text class="t-light" x="732" y="338" text-anchor="end">Revenue_Filtered</text>
+          <rect class="box" x="420" y="346" width="320" height="24"/>
+          <text x="428" y="363">Green</text>
+          <text x="592" y="363" text-anchor="end">320</text>
+          <text x="732" y="363" text-anchor="end">192</text>
+          <rect class="box" x="420" y="370" width="320" height="24"/>
+          <text x="428" y="387">Red</text>
+          <text x="592" y="387" text-anchor="end">222</text>
+          <text x="732" y="387" text-anchor="end">222</text>
+          <rect class="box" x="420" y="394" width="320" height="24"/>
+          <text class="t-head" x="428" y="411">Celkem</text>
+          <text class="t-head" x="592" y="411" text-anchor="end">542</text>
+          <text class="t-head" x="732" y="411" text-anchor="end">414</text>
+          <rect class="box-navy" x="600" y="346" width="140" height="24"/>
+          <text class="t-light" x="732" y="363" text-anchor="end">192</text>
+          <path class="line-accent" d="M490,212 L760,212 L760,358 L744,358" marker-end="url(#dg-k06-arr-f)"/>
+        </svg>
+        <figcaption>Šedé řádky Store vyřadil průřez, přeškrtnutý řádek s cenou 1 vyřadí FILTER. Do Revenue_Filtered u Green se proto započítá jen řádek Large (192).</figcaption>
+      </figure>
+      <p>Řádek Green + Small má cenu 1, takže ho <code>FILTER</code> vyřadil. Proto má Green 192 místo 320 a celkem vyjde 414 místo 542.</p>
+
+      <h3>Vlastnosti FILTER</h3>
+      <ul>
+        <li>Přidá podmínku do současného kontextu. Filtry z průřezu a vizuálu dál platí.</li>
+        <li>Omezí řádky tabulky podle podmínky a vrací tabulku.</li>
+        <li>Výsledek lze iterovat funkcí s X (<code>SUMX</code>, <code>AVERAGEX</code> …).</li>
+        <li>Vstupem musí být tabulka, a to i výsledek jiného <code>FILTER</code>.</li>
+      </ul>
+    </div>
+
+    <!-- 5.3 -->
+    <div class="section" id="sec-all" data-toc="ALL a ALLEXCEPT">
+      <div class="section-header"><div class="section-num">5.3</div><h2>Odstranění filtru: ALL</h2></div>
+      <p>Opačný úkol: chceme spočítat tržbu bez ohledu na filtry. <code>ALL ( Orders )</code> nebere v úvahu žádné filtry na tabulce Orders a vezme ji celou.</p>
+
+      <div class="code-block"><pre>
+Revenue_All =
+SUMX (
+    ALL ( Orders ),
+    Orders[Quantity] * Orders[Price]
+)
+</pre></div>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 780 470" role="img" aria-labelledby="dg-k06-all">
+          <title id="dg-k06-all">Celá tabulka Orders (8 řádků, součet SalesAmount 699) vstupuje do Revenue_All. Průřez Channel i záhlaví řádků Color a sloupců Size matice jsou přeškrtnuté, protože je ALL ( Orders ) ignoruje; každá buňka matice Revenue_All proto ukazuje 699.</title>
+          <defs><marker id="dg-k06-arr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <text class="t-head" x="20" y="20">Orders</text>
+          <rect class="box-navy" x="20" y="30" width="470" height="26"/>
+          <text class="t-light" x="28" y="48">City</text>
+          <text class="t-light" x="100" y="48">Channel</text>
+          <text class="t-light" x="170" y="48">Color</text>
+          <text class="t-light" x="226" y="48">Size</text>
+          <text class="t-light" x="332" y="48" text-anchor="end">Quantity</text>
+          <text class="t-light" x="382" y="48" text-anchor="end">Price</text>
+          <text class="t-light" x="482" y="48" text-anchor="end">SalesAmount</text>
+          <rect class="box-fact" x="20" y="56" width="470" height="24"/>
+          <text x="28" y="73">Paris</text>
+          <text x="100" y="73">Store</text>
+          <text x="170" y="73">Red</text>
+          <text x="226" y="73">Large</text>
+          <text x="332" y="73" text-anchor="end">1</text>
+          <text x="382" y="73" text-anchor="end">15</text>
+          <text x="482" y="73" text-anchor="end">15</text>
+          <rect class="box-fact" x="20" y="80" width="470" height="24"/>
+          <text x="28" y="97">Paris</text>
+          <text x="100" y="97">Store</text>
+          <text x="170" y="97">Red</text>
+          <text x="226" y="97">Small</text>
+          <text x="332" y="97" text-anchor="end">2</text>
+          <text x="382" y="97" text-anchor="end">13</text>
+          <text x="482" y="97" text-anchor="end">26</text>
+          <rect class="box-fact" x="20" y="104" width="470" height="24"/>
+          <text x="28" y="121">Torino</text>
+          <text x="100" y="121">Store</text>
+          <text x="170" y="121">Green</text>
+          <text x="226" y="121">Large</text>
+          <text x="332" y="121" text-anchor="end">4</text>
+          <text x="382" y="121" text-anchor="end">11</text>
+          <text x="482" y="121" text-anchor="end">44</text>
+          <rect class="box-fact" x="20" y="128" width="470" height="24"/>
+          <text x="28" y="145">New York</text>
+          <text x="100" y="145">Store</text>
+          <text x="170" y="145">Green</text>
+          <text x="226" y="145">Small</text>
+          <text x="332" y="145" text-anchor="end">8</text>
+          <text x="382" y="145" text-anchor="end">9</text>
+          <text x="482" y="145" text-anchor="end">72</text>
+          <rect class="box-fact" x="20" y="152" width="470" height="24"/>
+          <text x="100" y="169">Internet</text>
+          <text x="170" y="169">Red</text>
+          <text x="226" y="169">Large</text>
+          <text x="332" y="169" text-anchor="end">16</text>
+          <text x="382" y="169" text-anchor="end">7</text>
+          <text x="482" y="169" text-anchor="end">112</text>
+          <rect class="box-fact" x="20" y="176" width="470" height="24"/>
+          <text x="100" y="193">Internet</text>
+          <text x="170" y="193">Red</text>
+          <text x="226" y="193">Small</text>
+          <text x="332" y="193" text-anchor="end">22</text>
+          <text x="382" y="193" text-anchor="end">5</text>
+          <text x="482" y="193" text-anchor="end">110</text>
+          <rect class="box-fact" x="20" y="200" width="470" height="24"/>
+          <text x="100" y="217">Internet</text>
+          <text x="170" y="217">Green</text>
+          <text x="226" y="217">Large</text>
+          <text x="332" y="217" text-anchor="end">64</text>
+          <text x="382" y="217" text-anchor="end">3</text>
+          <text x="482" y="217" text-anchor="end">192</text>
+          <rect class="box-fact" x="20" y="224" width="470" height="24"/>
+          <text x="100" y="241">Internet</text>
+          <text x="170" y="241">Green</text>
+          <text x="226" y="241">Small</text>
+          <text x="332" y="241" text-anchor="end">128</text>
+          <text x="382" y="241" text-anchor="end">1</text>
+          <text x="482" y="241" text-anchor="end">128</text>
+          <rect class="box" x="20" y="248" width="470" height="24"/>
+          <text class="t-head" x="28" y="265">Celkem</text>
+          <text class="t-head" x="332" y="265" text-anchor="end">245</text>
+          <text class="t-head" x="382" y="265" text-anchor="end">64</text>
+          <text class="t-head" x="482" y="265" text-anchor="end">699</text>
+          <rect class="line-accent" x="20" y="56" width="470" height="192"/>
+          <rect class="box-navy" x="390" y="248" width="100" height="24"/>
+          <text class="t-light" x="482" y="265" text-anchor="end">699</text>
+          <text class="t-small" x="502" y="145">ALL ( Orders ) vezme</text>
+          <text class="t-small" x="502" y="161">všech 8 řádků</text>
+          <rect class="box" x="20" y="320" width="150" height="80" rx="4"/>
+          <text class="t-head" x="32" y="342">Channel</text>
+          <rect class="hl" x="34" y="355" width="12" height="12"/>
+          <text x="54" y="366">Internet</text>
+          <rect class="box" x="34" y="377" width="12" height="12"/>
+          <text x="54" y="388">Store</text>
+          <path class="line-bad" d="M24,396 L166,324"/>
+          <path class="line-bad" d="M24,324 L166,396"/>
+          <text class="t-small" x="20" y="418">průřez se neuplatní</text>
+          <text class="t-head" x="430" y="322">Revenue_All</text>
+          <rect class="box-navy" x="430" y="330" width="310" height="26"/>
+          <text class="t-light" x="438" y="348">Color</text>
+          <text class="t-light" x="577" y="348" text-anchor="end">Large</text>
+          <text class="t-light" x="652" y="348" text-anchor="end">Small</text>
+          <text class="t-light" x="732" y="348" text-anchor="end">Celkem</text>
+          <rect class="box-fact" x="430" y="356" width="310" height="24"/>
+          <text x="438" y="373">Green</text>
+          <text x="577" y="373" text-anchor="end">699</text>
+          <text x="652" y="373" text-anchor="end">699</text>
+          <text x="732" y="373" text-anchor="end">699</text>
+          <rect class="box-fact" x="430" y="380" width="310" height="24"/>
+          <text x="438" y="397">Red</text>
+          <text x="577" y="397" text-anchor="end">699</text>
+          <text x="652" y="397" text-anchor="end">699</text>
+          <text x="732" y="397" text-anchor="end">699</text>
+          <rect class="box-fact" x="430" y="404" width="310" height="24"/>
+          <text class="t-head" x="438" y="421">Celkem</text>
+          <text class="t-head" x="577" y="421" text-anchor="end">699</text>
+          <text class="t-head" x="652" y="421" text-anchor="end">699</text>
+          <text class="t-head" x="732" y="421" text-anchor="end">699</text>
+          <path class="line-bad" d="M514,343 L658,343"/>
+          <path class="line-bad" d="M436,360 L504,426"/>
+          <text class="t-small" x="430" y="452">záhlaví řádků a sloupců se neuplatní</text>
+          <path class="line-accent" d="M490,260 L760,260 L760,392 L744,392" marker-end="url(#dg-k06-arr-a)"/>
+        </svg>
+        <figcaption>Přeškrtnutí ukazuje, které filtry ALL ( Orders ) ignoruje: průřez i záhlaví řádků a sloupců matice. Každá buňka Revenue_All proto bere celou tabulku (699).</figcaption>
+      </figure>
+
+      <p><code>Revenue_All</code> ukazuje v každé buňce 699. <code>ALL ( Orders )</code> zahodí průřez kanálu i filtry z řádků a sloupců matice. Kdybychom místo toho použili <code>ALLSELECTED</code>, míra by vzala vše, co je vybrané v průřezech a filtrech, tedy 542 za kanál Internet.</p>
+
+      <h3>ALL: celá tabulka, nebo jen sloupce</h3>
+      <p><code>ALL</code> vrátí všechny řádky, ignoruje kontext filtru a výsledek lze iterovat funkcí s X. Vstupem může být tabulka, nebo jeden či více sloupců. Na tom hodně záleží:</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>ALL ( Customers )</h4>
+          <div class="sub">celá tabulka</div>
+          <ul>
+            <li>Odstraní filtry ze všech sloupců tabulky.</li>
+            <li>Vrátí všechny řádky tabulky.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>ALL ( Customers[CustomerName] )</h4>
+          <div class="sub">jen zadané sloupce</div>
+          <ul>
+            <li>Odstraní filtr jen z tohoto sloupce, ostatní filtry zůstanou.</li>
+            <li>Vrátí seznam jedinečných hodnot sloupce.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="code-block"><pre>
+-- více sloupců: vrátí existující kombinace hodnot
+COUNTROWS (
+    ALL ( Orders[Channel], Orders[Color], Orders[Size] )
+)
+
+-- všechny sloupce tabulky kromě City
+ALLEXCEPT ( Orders, Orders[City] )
+</pre></div>
+      <p>Pro tabulku Orders vrátí první výraz 8, protože každý z osmi řádků má jinou kombinaci kanálu, barvy a velikosti. <code>ALL</code> s více sloupci nevytváří všechny teoretické kombinace, ale jen ty, které v datech existují.</p>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div><code>ALL ( tabulka )</code> zahodí filtry všech sloupců, <code>ALL ( sloupec )</code> jen toho jednoho. Ostatní filtry zůstanou.</div></div>
+    </div>
+
+    <!-- 5.4 -->
+    <div class="section" id="sec-kombinace" data-toc="FILTER ( ALL ( … ) )">
+      <div class="section-header"><div class="section-num">5.4</div><h2>Kombinace filtrů: FILTER ( ALL ( … ) )</h2></div>
+      <p>Tabulkové funkce lze kombinovat, protože každá tabulku požaduje a tabulku vrací. Nejčastější kombinací je <code>FILTER</code> nad výsledkem <code>ALL</code>:</p>
+
+      <div class="code-block"><pre>
+Revenue_Mixed_Filter =
+SUMX (
+    FILTER (
+        ALL ( Orders ),
+        Orders[Channel] = "Internet"
+    ),
+    Orders[Quantity] * Orders[Price]
+)
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>ALL vezme celou tabulku</strong>Vrátí všechny řádky Orders.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Současný kontext filtru se neuplatní</strong>Průřezy ani řádky a sloupce matice na výsledek <code>ALL</code> nepůsobí.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>FILTER přidá vlastní podmínku</strong>Ponechá jen řádky, kde <code>Channel = "Internet"</code>.</div></div>
+
+      <p>V průřezu teď vybereme <strong>Store</strong> a podíváme se, co do míry vstoupí:</p>
+      <figure class="figure diagram">
+        <svg viewBox="0 0 780 470" role="img" aria-labelledby="dg-k06-mixed">
+          <title id="dg-k06-mixed">Tabulka Orders: řádky Store jsou šedé, čtyři řádky Internet orámované oranžově. Průřez je nastavený na Store, ale je přeškrtnutý stejně jako záhlaví matice. Do Revenue_Mixed_Filter teče jen součet řádků Internet 112 + 110 + 192 + 128 = 542, který je v každé buňce matice.</title>
+          <defs><marker id="dg-k06-arr-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <text class="t-head" x="20" y="20">Orders</text>
+          <rect class="box-navy" x="20" y="30" width="470" height="26"/>
+          <text class="t-light" x="28" y="48">City</text>
+          <text class="t-light" x="100" y="48">Channel</text>
+          <text class="t-light" x="170" y="48">Color</text>
+          <text class="t-light" x="226" y="48">Size</text>
+          <text class="t-light" x="332" y="48" text-anchor="end">Quantity</text>
+          <text class="t-light" x="382" y="48" text-anchor="end">Price</text>
+          <text class="t-light" x="482" y="48" text-anchor="end">SalesAmount</text>
+          <rect class="box-grey" x="20" y="56" width="470" height="24"/>
+          <text class="t-small" x="28" y="73">Paris</text>
+          <text class="t-small" x="100" y="73">Store</text>
+          <text class="t-small" x="170" y="73">Red</text>
+          <text class="t-small" x="226" y="73">Large</text>
+          <text class="t-small" x="332" y="73" text-anchor="end">1</text>
+          <text class="t-small" x="382" y="73" text-anchor="end">15</text>
+          <text class="t-small" x="482" y="73" text-anchor="end">15</text>
+          <rect class="box-grey" x="20" y="80" width="470" height="24"/>
+          <text class="t-small" x="28" y="97">Paris</text>
+          <text class="t-small" x="100" y="97">Store</text>
+          <text class="t-small" x="170" y="97">Red</text>
+          <text class="t-small" x="226" y="97">Small</text>
+          <text class="t-small" x="332" y="97" text-anchor="end">2</text>
+          <text class="t-small" x="382" y="97" text-anchor="end">13</text>
+          <text class="t-small" x="482" y="97" text-anchor="end">26</text>
+          <rect class="box-grey" x="20" y="104" width="470" height="24"/>
+          <text class="t-small" x="28" y="121">Torino</text>
+          <text class="t-small" x="100" y="121">Store</text>
+          <text class="t-small" x="170" y="121">Green</text>
+          <text class="t-small" x="226" y="121">Large</text>
+          <text class="t-small" x="332" y="121" text-anchor="end">4</text>
+          <text class="t-small" x="382" y="121" text-anchor="end">11</text>
+          <text class="t-small" x="482" y="121" text-anchor="end">44</text>
+          <rect class="box-grey" x="20" y="128" width="470" height="24"/>
+          <text class="t-small" x="28" y="145">New York</text>
+          <text class="t-small" x="100" y="145">Store</text>
+          <text class="t-small" x="170" y="145">Green</text>
+          <text class="t-small" x="226" y="145">Small</text>
+          <text class="t-small" x="332" y="145" text-anchor="end">8</text>
+          <text class="t-small" x="382" y="145" text-anchor="end">9</text>
+          <text class="t-small" x="482" y="145" text-anchor="end">72</text>
+          <rect class="box-fact" x="20" y="152" width="470" height="24"/>
+          <text x="100" y="169">Internet</text>
+          <text x="170" y="169">Red</text>
+          <text x="226" y="169">Large</text>
+          <text x="332" y="169" text-anchor="end">16</text>
+          <text x="382" y="169" text-anchor="end">7</text>
+          <text x="482" y="169" text-anchor="end">112</text>
+          <rect class="box-fact" x="20" y="176" width="470" height="24"/>
+          <text x="100" y="193">Internet</text>
+          <text x="170" y="193">Red</text>
+          <text x="226" y="193">Small</text>
+          <text x="332" y="193" text-anchor="end">22</text>
+          <text x="382" y="193" text-anchor="end">5</text>
+          <text x="482" y="193" text-anchor="end">110</text>
+          <rect class="box-fact" x="20" y="200" width="470" height="24"/>
+          <text x="100" y="217">Internet</text>
+          <text x="170" y="217">Green</text>
+          <text x="226" y="217">Large</text>
+          <text x="332" y="217" text-anchor="end">64</text>
+          <text x="382" y="217" text-anchor="end">3</text>
+          <text x="482" y="217" text-anchor="end">192</text>
+          <rect class="box-fact" x="20" y="224" width="470" height="24"/>
+          <text x="100" y="241">Internet</text>
+          <text x="170" y="241">Green</text>
+          <text x="226" y="241">Small</text>
+          <text x="332" y="241" text-anchor="end">128</text>
+          <text x="382" y="241" text-anchor="end">1</text>
+          <text x="482" y="241" text-anchor="end">128</text>
+          <rect class="box" x="20" y="248" width="470" height="24"/>
+          <text class="t-head" x="28" y="265">Celkem</text>
+          <text class="t-head" x="332" y="265" text-anchor="end">245</text>
+          <text class="t-head" x="382" y="265" text-anchor="end">64</text>
+          <text class="t-head" x="482" y="265" text-anchor="end">699</text>
+          <rect class="line-accent" x="20" y="152" width="470" height="96"/>
+          <text class="t-small" x="502" y="97">Store: FILTER vyřadí</text>
+          <text class="t-small" x="502" y="181">Channel = "Internet"</text>
+          <text class="t-small" x="502" y="197">112 + 110 + 192 + 128 = 542</text>
+          <rect class="box" x="20" y="320" width="150" height="80" rx="4"/>
+          <text class="t-head" x="32" y="342">Channel</text>
+          <rect class="box" x="34" y="355" width="12" height="12"/>
+          <text x="54" y="366">Internet</text>
+          <rect class="hl" x="34" y="377" width="12" height="12"/>
+          <text x="54" y="388">Store</text>
+          <path class="line-bad" d="M24,396 L166,324"/>
+          <path class="line-bad" d="M24,324 L166,396"/>
+          <text class="t-small" x="20" y="418">výběr Store se neuplatní</text>
+          <text class="t-head" x="430" y="322">Revenue_Mixed_Filter</text>
+          <rect class="box-navy" x="430" y="330" width="310" height="26"/>
+          <text class="t-light" x="438" y="348">Color</text>
+          <text class="t-light" x="577" y="348" text-anchor="end">Large</text>
+          <text class="t-light" x="652" y="348" text-anchor="end">Small</text>
+          <text class="t-light" x="732" y="348" text-anchor="end">Celkem</text>
+          <rect class="box-fact" x="430" y="356" width="310" height="24"/>
+          <text x="438" y="373">Green</text>
+          <text x="577" y="373" text-anchor="end">542</text>
+          <text x="652" y="373" text-anchor="end">542</text>
+          <text x="732" y="373" text-anchor="end">542</text>
+          <rect class="box-fact" x="430" y="380" width="310" height="24"/>
+          <text x="438" y="397">Red</text>
+          <text x="577" y="397" text-anchor="end">542</text>
+          <text x="652" y="397" text-anchor="end">542</text>
+          <text x="732" y="397" text-anchor="end">542</text>
+          <rect class="box-fact" x="430" y="404" width="310" height="24"/>
+          <text class="t-head" x="438" y="421">Celkem</text>
+          <text class="t-head" x="577" y="421" text-anchor="end">542</text>
+          <text class="t-head" x="652" y="421" text-anchor="end">542</text>
+          <text class="t-head" x="732" y="421" text-anchor="end">542</text>
+          <path class="line-bad" d="M514,343 L658,343"/>
+          <path class="line-bad" d="M436,360 L504,426"/>
+          <text class="t-small" x="430" y="452">záhlaví řádků a sloupců se neuplatní</text>
+          <path class="line-accent" d="M490,236 L760,236 L760,392 L744,392" marker-end="url(#dg-k06-arr-m)"/>
+        </svg>
+        <figcaption>Průřez je nastavený na Store, ale do Revenue_Mixed_Filter tečou jen orámované řádky kanálu Internet (542).</figcaption>
+      </figure>
+
+      <p>Přestože je vybraný Store, míra ukazuje všude 542, tedy součet kanálu Internet (112 + 110 + 192 + 128). <code>ALL</code> zahodil celý kontext filtru včetně průřezu a <code>FILTER</code> pak přidal vlastní podmínku.</p>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Výsledek kombinace je zase tabulka. Můžete ji iterovat (<code>SUMX</code>), spočítat (<code>COUNTROWS</code>) nebo použít jako filtr v <code>CALCULATE</code>, kterému se věnují další sekce.</div></div>
+    </div>
+
+    <!-- 5.5 -->
+    <div class="section" id="sec-relacni" data-toc="Relační funkce">
+      <div class="section-header"><div class="section-num">5.5</div><h2>Relační funkce RELATED, RELATEDTABLE a LOOKUPVALUE</h2></div>
+      <p>Relační funkce procházejí vztahy mezi tabulkami. Potřebují <strong>kontext řádku</strong>, takže je použijete v počítaném sloupci nebo uvnitř iterátoru. Z kapitoly 4 víte, že kontext řádku se přes relace sám nešíří. Funkce <code>RELATED</code> a <code>RELATEDTABLE</code> ho přes relaci „přenesou“.</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>RELATED (N : 1)</h4>
+          <div class="sub">jde ke straně 1 a vrátí jednu hodnotu</div>
+          <ul>
+            <li>Použijete ji na straně N, třeba v tabulce Sales.</li>
+            <li>Ke každému řádku najde jeden odpovídající řádek dimenze.</li>
+            <li>Vrací hodnotu sloupce.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>RELATEDTABLE (1 : N)</h4>
+          <div class="sub">jde ke straně N a vrátí tabulku</div>
+          <ul>
+            <li>Použijete ji na straně 1, třeba v tabulce Product.</li>
+            <li>Vrátí všechny související řádky.</li>
+            <li>Výsledek je tabulka, takže ji musíte agregovat.</li>
+          </ul>
+        </div>
+      </div>
+
+      <p>V počítaném sloupci tabulky Sales nejde napsat <code>Sales[UnitPrice] - Product[UnitCost]</code>, protože tabulka Sales žádný sloupec UnitCost nemá a kontext řádku Sales do tabulky Product nedosáhne. Pomůže <code>RELATED</code>:</p>
+
+      <div class="code-block" data-title="počítaný sloupec v Sales"><pre>
+Margin =
+Sales[UnitPrice] - RELATED ( Product[UnitCost] )
+</pre></div>
+
+      <p>Opačným směrem, ze strany 1, vrací <code>RELATEDTABLE</code> tabulku. Můžete ji spočítat nebo iterovat:</p>
+
+      <div class="code-block" data-title="počítané sloupce na straně 1"><pre>
+-- v tabulce Product Subcategory: počet produktů v podkategorii
+NumOfProducts =
+COUNTROWS ( RELATEDTABLE ( Product ) )
+
+-- v tabulce Product: počet prodejů produktu
+Sales Count =
+COUNTROWS ( RELATEDTABLE ( Sales ) )
+
+-- v tabulce Product: tržba produktu
+Product Sales =
+SUMX ( RELATEDTABLE ( Sales ), Sales[Quantity] * Sales[Net Price] )
+</pre></div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div>Na délce řetězce relací nezáleží. <code>RELATED</code> dojde i přes více tabulek, například ze Sales přes Product až do Category.</div></div>
+
+
+      <h3 id="sec-lookupvalue">LOOKUPVALUE: dohledání bez relace</h3>
+      <p><code>LOOKUPVALUE</code> dohledá hodnotu v jiné tabulce podle klíče. Funguje podobně jako VLOOKUP v Excelu a <strong>nepotřebuje relaci</strong> mezi tabulkami.</p>
+      <p>Následující počítaný sloupec v tabulce <code>'Product Subcategory'</code> doplní ke každé podkategorii název její kategorie:</p>
+
+      <div class="code-block" data-title="počítaný sloupec v 'Product Subcategory'"><pre>
+Category =
+LOOKUPVALUE (
+    'Product Category'[Category],
+    'Product Category'[ProductCategoryKey],
+    'Product Subcategory'[ProductCategoryKey]
+)
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Cílový sloupec</strong>Hodnota, kterou hledám, z tabulky, kde sídlí (<code>'Product Category'[Category]</code>).</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Sloupec klíče</strong>Primární klíč v tabulce, kde sídlí cílová hodnota (<code>'Product Category'[ProductCategoryKey]</code>).</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Hodnota klíče</strong>Cizí klíč z tabulky, do které zapisuji (<code>'Product Subcategory'[ProductCategoryKey]</code>). V počítaném sloupci se vezme z aktuálního řádku.</div></div>
+
+      <ul>
+        <li>Klíč může být <strong>složený</strong>. Stačí přidat další dvojici <em>sloupec, hodnota</em>.</li>
+        <li>Funkce může sahat i do tabulky, do které zapisuje, tedy do sebe sama. Hodí se to například pro dohledání nadřízeného ve stejné tabulce zaměstnanců (relace sama na sebe).</li>
+      </ul>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>V cílové tabulce musí klíči odpovídat jedna hodnota. Když najde víc různých hodnot, vrátí chybu. Když nenajde žádnou shodu, vrátí BLANK. V obou případech můžete místo toho nechat vrátit <strong>alternativní výsledek</strong>, poslední nepovinný argument funkce.</div></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Pokud relace mezi tabulkami existuje, dá stejný výsledek i kratší <code>RELATED ( 'Product Category'[Category] )</code> (viz výše). Síla LOOKUPVALUE je v tom, že relaci nepotřebuje.</div></div>
+
+      <h3>Dvě kritéria: přepočet částky kurzem</h3>
+      <p>Prodeje jsou v různých měnách a v reportu je chcete v korunách. Tabulka <code>Rates</code> má kurz pro každý den a měnu. Relaci na ni udělat nejde, protože řádek kurzu určuje až <strong>kombinace</strong> data a měny. Přesně na to se hodí LOOKUPVALUE se dvěma dvojicemi <em>sloupec, hodnota</em>.</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Rates</h4>
+          <div class="sub">kurz se vyhlašuje jen v pracovní dny</div>
+          <div class="table-wrap"><table class="compact">
+            <thead><tr><th>Date</th><th>Currency</th><th class="n">Rate</th></tr></thead>
+            <tbody>
+              <tr><td>6. 3. 2026</td><td>EUR</td><td class="n">25,10</td></tr>
+              <tr><td>6. 3. 2026</td><td>USD</td><td class="n">23,00</td></tr>
+              <tr><td>9. 3. 2026</td><td>EUR</td><td class="n">25,20</td></tr>
+              <tr><td>9. 3. 2026</td><td>USD</td><td class="n">23,40</td></tr>
+            </tbody>
+          </table></div>
+        </div>
+        <div class="compare-card alt">
+          <h4>Sales</h4>
+          <div class="sub">7. 3. 2026 je sobota</div>
+          <div class="table-wrap"><table class="compact">
+            <thead><tr><th>OrderDate</th><th>Currency</th><th class="n">Amount</th></tr></thead>
+            <tbody>
+              <tr><td>6. 3. 2026</td><td>EUR</td><td class="n">100</td></tr>
+              <tr><td>7. 3. 2026</td><td>EUR</td><td class="n">200</td></tr>
+              <tr><td>9. 3. 2026</td><td>EUR</td><td class="n">50</td></tr>
+              <tr><td>9. 3. 2026</td><td>USD</td><td class="n">40</td></tr>
+            </tbody>
+          </table></div>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Počítaný sloupec</button>
+          <button class="tab-btn" type="button">S alternativním výsledkem</button>
+          <button class="tab-btn" type="button">Varianta v míře (SUMX)</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block" data-title="počítaný sloupec v Sales"><pre>
+Amount CZK =
+VAR Rate =
+    LOOKUPVALUE (
+        Rates[Rate],
+        Rates[Date], Sales[OrderDate],
+        Rates[Currency], Sales[Currency]
+    )
+RETURN
+    Sales[Amount] * Rate
+</pre></div>
+          <div class="table-wrap"><table class="compact">
+            <thead><tr><th>OrderDate</th><th>Currency</th><th class="n">Amount</th><th class="n">Rate</th><th class="n">Amount CZK</th></tr></thead>
+            <tbody>
+              <tr><td>6. 3.</td><td>EUR</td><td class="n">100</td><td class="n">25,10</td><td class="n">2 510</td></tr>
+              <tr><td>7. 3.</td><td>EUR</td><td class="n">200</td><td class="n"></td><td class="n" style="background:var(--orange-soft)"></td></tr>
+              <tr><td>9. 3.</td><td>EUR</td><td class="n">50</td><td class="n">25,20</td><td class="n">1 260</td></tr>
+              <tr><td>9. 3.</td><td>USD</td><td class="n">40</td><td class="n">23,40</td><td class="n">936</td></tr>
+              <tr class="total"><td>Celkem</td><td></td><td></td><td></td><td class="n">4 706</td></tr>
+            </tbody>
+          </table></div>
+          <p>Sobotní prodej kurz nenajde, LOOKUPVALUE vrátí BLANK a s ním i celý součin. Součet 4 706 Kč tak tiše chybí o 200 EUR a nikdo si toho nemusí všimnout.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block" data-title="počítaný sloupec v Sales"><pre>
+Amount CZK =
+VAR OrderDate = Sales[OrderDate]
+VAR Curr = Sales[Currency]
+-- poslední den s vyhlášeným kurzem, nejpozději v den objednávky
+VAR LastRateDate =
+    MAXX (
+        FILTER (
+            Rates,
+            Rates[Currency] = Curr
+                &amp;&amp; Rates[Date] &lt;= OrderDate
+        ),
+        Rates[Date]
+    )
+VAR LastRate =
+    LOOKUPVALUE (
+        Rates[Rate],
+        Rates[Date], LastRateDate,
+        Rates[Currency], Curr
+    )
+VAR Rate =
+    LOOKUPVALUE (
+        Rates[Rate],
+        Rates[Date], OrderDate,
+        Rates[Currency], Curr,
+        LastRate
+    )
+RETURN
+    Sales[Amount] * Rate
+</pre></div>
+          <p>Poslední argument <code>LastRate</code> je alternativní výsledek. Použije se, když kurz pro přesné datum chybí. Sobotní prodej tak dostane páteční kurz 25,10: 200 × 25,10 = <strong>5 020</strong> a součet vyjde <strong>9 726</strong> Kč.</p>
+          <p>Alternativní výsledek může být i konstanta. Když nechcete nic dopočítávat, ale chybu zviditelnit, vraťte třeba <code>-1</code> a v sestavě hlídejte záporné kurzy.</p>
+          <div class="callout warning"><div class="callout-icon">⚠️</div><div>Alternativní výsledek se vyhodnotí pro každý řádek, i když ho LOOKUPVALUE nakonec nepotřebuje. Na velké tabulce prodejů je proto rychlejší doplnit kurzy pro všechny dny už v Power Query.</div></div>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block" data-title="míra"><pre>
+Sales CZK =
+SUMX (
+    Sales,
+    VAR Rate =
+        LOOKUPVALUE (
+            Rates[Rate],
+            Rates[Date], Sales[OrderDate],
+            Rates[Currency], Sales[Currency]
+        )
+    RETURN
+        Sales[Amount] * Rate
+)
+</pre></div>
+          <p>Bez počítaného sloupce: SUMX projde viditelné řádky prodejů a pro každý dohledá kurz. Výsledek je stejný (4 706, resp. 9 726 s alternativním výsledkem), model se nezvětší, ale dohledávání proběhne při každém vykreslení vizuálu. U milionů řádků je počítaný sloupec nebo příprava v Power Query obvykle rychlejší.</p>
+        </div>
+      </div>
+
+      <h3>RELATED, nebo LOOKUPVALUE?</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th></th><th>RELATED</th><th>LOOKUPVALUE</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Kdy použít</strong></td><td>hodnota z dimenze, se kterou je tabulka propojená relací</td><td>párování bez relace, podle více sloupců nebo podle jiného sloupce, než je klíč relace</td></tr>
+          <tr><td><strong>Potřebuje relaci</strong></td><td>ano; píše se v tabulce na straně N (fakta) a čte hodnotu ze strany 1 (dimenze)</td><td>ne</td></tr>
+          <tr><td><strong>Kde funguje</strong></td><td>jen v kontextu řádku (počítaný sloupec, iterátor)</td><td>kdekoli, hledané hodnoty zadáváte sami</td></tr>
+          <tr><td><strong>Výkon</strong></td><td>rychlé, využije hotovou relaci</td><td>pomalejší, na velkých tabulkách znatelně</td></tr>
+          <tr><td><strong>Hodnota chybí</strong></td><td>BLANK (řádek bez páru patří k prázdnému řádku dimenze)</td><td>BLANK, nebo alternativní výsledek</td></tr>
+          <tr><td><strong>Více shod</strong></td><td>nemůže nastat, klíč na straně 1 je jedinečný</td><td>stejné hodnoty projdou, různé hodnoty vrátí chybu, nebo alternativní výsledek</td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Když relace existuje, použijte RELATED. LOOKUPVALUE nechte na případy, kdy relaci udělat nejde nebo nedává smysl.</div></div>
+
+      <h3>Náhradní hodnota, když RELATED nic nenajde</h3>
+      <p>Prodej s produktem, který v tabulce Product chybí, nemá v dimenzi pár. <code>RELATED</code> pro něj vrátí BLANK a ve vizuálu se objeví položka „(prázdné)“. Počítaný sloupec může prázdnou hodnotu nahradit srozumitelným textem:</p>
+
+      <div class="code-block" data-title="počítaný sloupec v Sales"><pre>
+Category =
+COALESCE (
+    RELATED ( 'Product'[Category] ),
+    "Ostatní"
+)
+</pre></div>
+
+      <p><code>COALESCE</code> vrátí první neprázdný argument. Totéž zapíšete i delší podmínkou <code>IF ( ISBLANK ( RELATED ( 'Product'[Category] ) ), "Ostatní", RELATED ( 'Product'[Category] ) )</code>.</p>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Odkud se prázdné hodnoty berou, vysvětluje navazující kurz GOC6441, <a href="goc6441_04_vertipaq.html#sec-relace-vertipaq">téma 4.9</a>. Trvalejší řešení je opravit data, třeba doplnit do dimenze řádek „Neznámý produkt“. Náhradní hodnota v DAX je rychlá záplata.</div></div>
+
+    </div>
+
+    <!-- 5.6 -->
+    <div class="section" id="sec-calculate" data-toc="CALCULATE">
+      <div class="section-header"><div class="section-num">5.6</div><h2>CALCULATE mění kontext filtru</h2></div>
+      <p class="lead"><code>CALCULATE</code> (a jeho tabulková obdoba <code>CALCULATETABLE</code>) jako jediná funkce umí kontext filtru <strong>modifikovat</strong>: přidat filtr, odebrat ho nebo přepsat existující filtr.</p>
+
+      <div class="code-block"><pre>
+CALCULATE (
+    Výraz,
+    Filtr 1,
+    …
+    Filtr n
+)
+</pre></div>
+
+      <p>Předchozí příklady s <code>FILTER</code> a <code>ALL</code> uvnitř <code>SUMX</code> jen vybíraly, nad kterými řádky se iteruje. Kontext filtru, ve kterém se počítá, zůstal stejný. <code>CALCULATE</code> naopak vytvoří <em>nový</em> kontext filtru a v něm vyhodnotí výraz. Postupuje takto:</p>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Vyhodnotí filtry v původním kontextu</strong>Každý filtrový argument se spočítá v kontextu filtru, ve kterém byl <code>CALCULATE</code> zavolán, a vrátí seznam platných hodnot pro své sloupce.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Udělá kopii současného kontextu filtru</strong>Pokud je kolem kontext řádku, převede ho na filtr (přechod kontextu, viz 5.13).</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Uplatní modifikátory</strong>Například <code>ALL</code>, <code>REMOVEFILTERS</code>, <code>USERELATIONSHIP</code> nebo <code>CROSSFILTER</code> (viz 5.12).</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>Použije filtry</strong>Filtr na sloupci nahradí dosavadní filtr na <em>stejném</em> sloupci, filtry na ostatních sloupcích zůstanou. Více filtrů spojí logickým AND.</div></div>
+      <div class="step"><div class="step-num">5</div><div class="step-content"><strong>Teprve teď spočítá výraz</strong>Výraz v prvním argumentu se vyhodnotí v novém kontextu filtru.</div></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Každá míra je skrytě obalená funkcí <code>CALCULATE</code>. Když míru použijete v kontextu řádku, například v počítaném sloupci, počítá proto „po řádcích“.</div></div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Co CALCULATE přijímá jako filtr?</div>
+        <div class="collapsible-body">
+          <ul>
+            <li><strong>Podmínku true / false</strong> nad sloupcem, například <code>'Product'[Color] = "Red"</code> (viz 5.7).</li>
+            <li><strong>Tabulku</strong>, tedy seznam hodnot: výsledek <code>FILTER</code>, <code>ALL</code>, <code>VALUES</code>, ale i celou tabulku modelu (viz 5.16).</li>
+            <li><strong>Modifikátor</strong>, který mění chování samotného CALCULATE.</li>
+          </ul>
+          <p>Jako filtr lze použít jakoukoli tabulkovou funkci. Všechny filtry se uplatní současně.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5.7 -->
+    <div class="section" id="sec-podminka" data-toc="Podmínka v CALCULATE">
+      <div class="section-header"><div class="section-num">5.7</div><h2>Podmínka v CALCULATE je seznam hodnot</h2></div>
+      <p>Filtr v <code>CALCULATE</code> se nejčastěji zapisuje zkráceně jako podmínka true / false. DAX si ji ale interně přepíše na tabulku přijatelných hodnot sloupce:</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Zkrácený zápis</button>
+          <button class="tab-btn" type="button">Co z toho udělá DAX</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+BigSalesAmount =
+CALCULATE (
+    SUM ( Sales[SalesAmount] ),
+    Sales[SalesAmount] &gt; 100
+)
+</pre></div>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+BigSalesAmount =
+CALCULATE (
+    SUM ( Sales[SalesAmount] ),
+    FILTER (
+        ALL ( Sales[SalesAmount] ),
+        Sales[SalesAmount] &gt; 100
+    )
+)
+</pre></div>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Zkrácená podmínka = <code>FILTER ( ALL ( sloupec ), podmínka )</code>. Kvůli <code>ALL</code> podmínka <strong>přepíše</strong> dosavadní filtr na tomto sloupci. Zachovat ho můžete obalením do <code>KEEPFILTERS</code> (viz 5.11).</div></div>
+
+      <h3>Filtr na stejné, nebo na jiné tabulce</h3>
+      <p>Podmínka nemusí být na tabulce, ze které se sčítá. Díky propagaci filtru po relaci zafunguje i podmínka na dimenzi:</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Stejná tabulka</h4>
+          <div class="sub">podmínka i součet pracují se Sales</div>
+          <div class="code-block"><pre>
+BigSalesAmount =
+CALCULATE (
+    SUM ( Sales[SalesAmount] ),
+    Sales[SalesAmount] &gt; 100
+)
+</pre></div>
+          <p>Filtr působí přímo na tabulku, ze které se sčítá.</p>
+        </div>
+        <div class="compare-card alt">
+          <h4>Různé tabulky</h4>
+          <div class="sub">podmínka na Product, součet ze Sales</div>
+          <div class="code-block"><pre>
+SalesAmountofRed =
+CALCULATE (
+    SUM ( Sales[SalesAmount] ),
+    'Product'[Color] = "Red"
+)
+</pre></div>
+          <p>Filtr na Product se přenese relací Product (1) → Sales (N).</p>
+        </div>
+      </div>
+
+      <p>Obě míry jde zapsat i naplno pomocí <code>FILTER</code>. Výsledek bude stejný:</p>
+      <div class="code-block"><pre>
+SalesAmountofRed =
+CALCULATE (
+    SUM ( Sales[SalesAmount] ),
+    FILTER (
+        ALL ( 'Product'[Color] ),
+        'Product'[Color] = "Red"
+    )
+)
+</pre></div>
+    </div>
+
+    <!-- 5.8 -->
+    <div class="section" id="sec-calc-all" data-toc="CALCULATE a ALL">
+      <div class="section-header"><div class="section-num">5.8</div><h2>CALCULATE a ALL na ukázkových datech</h2></div>
+      <p>Vraťme se k tabulce Orders z 5.2. Chceme tržbu za všechny kanály, ale ostatní filtry (barva, velikost) mají dál platit:</p>
+
+      <div class="code-block"><pre>
+RevenueAllChannels =
+CALCULATE (
+    SUMX (
+        Orders,
+        Orders[Price] * Orders[Quantity]
+    ),
+    ALL ( Orders[Channel] )
+)
+</pre></div>
+
+      <p><code>ALL ( Orders[Channel] )</code> je tady modifikátor: odstraní filtr jen ze sloupce Channel. V matici s průřezem <em>Channel = Internet</em> to vypadá takto:</p>
+
+      <div class="table-wrap"><table class="compact">
+        <thead>
+          <tr><th>Color</th><th class="n">Large: Sales</th><th class="n">Large: All</th><th class="n">Small: Sales</th><th class="n">Small: All</th><th class="n">Celkem: Sales</th><th class="n">Celkem: All</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Green</td><td class="n">192</td><td class="n">236</td><td class="n">128</td><td class="n">200</td><td class="n">320</td><td class="n" style="background:var(--orange-soft);font-weight:700">436</td></tr>
+          <tr><td>Red</td><td class="n">112</td><td class="n">127</td><td class="n">110</td><td class="n">136</td><td class="n">222</td><td class="n">263</td></tr>
+          <tr class="total"><td>Celkem</td><td class="n">304</td><td class="n">363</td><td class="n">238</td><td class="n">336</td><td class="n">542</td><td class="n">699</td></tr>
+        </tbody>
+      </table></div>
+      <p class="table-caption">„Sales“ = SalesAmount (respektuje průřez), „All“ = RevenueAllChannels (průřez kanálu ignoruje).</p>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>436 = 320 + 44 + 72</strong>Green celkem za Internet a navíc za Store (Torino a New York). Barva dál filtruje, kanál ne.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>699 = všechny kanály</strong>V celkovém součtu nefiltruje barva ani velikost a kanál je zrušený, takže vyjde tržba za celou tabulku.</div></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Srovnejte s <code>Revenue_All</code> z 5.3, který měl všude 699. <code>ALL</code> na jednom sloupci odstraní filtr jen z něj, barva a velikost dál filtrují.</div></div>
+    </div>
+
+    <!-- 5.9 -->
+    <div class="section" id="sec-vice-sloupcu" data-toc="Filtr na více sloupcích">
+      <div class="section-header"><div class="section-num">5.9</div><h2>Filtr na více sloupcích</h2></div>
+      <p>Dvě podmínky na různých sloupcích zapíšeme v <code>CALCULATE</code> jako dva samostatné filtry. Každý filtruje jeden sloupec a filtry se protnou (AND):</p>
+
+      <div class="code-block"><pre>
+SalesAmountContosoRed =
+CALCULATE (
+    SUM ( Sales[SalesAmount] ),
+    Product[Color] = "Red",
+    Product[Brand] = "Contoso"
+)
+</pre></div>
+
+      <p>Pokud potřebujete podmínky zapsat do jednoho <code>FILTER</code> (třeba proto, že je mezi nimi <code>||</code>), dejte pozor, nad čím <code>FILTER</code> iteruje:</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">❌ Celá tabulka</button>
+          <button class="tab-btn" type="button">✅ Jen dva sloupce</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block bad"><pre>
+CALCULATE (
+    SUM ( Sales[SalesAmount] ),
+    FILTER (
+        ALL ( Product ),
+        Product[Color] = "Red"
+            &amp;&amp; Product[Brand] = "Contoso"
+    )
+)
+</pre></div>
+          <p><code>ALL ( Product )</code> odebere filtry ze <em>všech</em> sloupců tabulky Product. Kdyby uživatel v průřezu vybral třeba kategorii produktu, míra by ji ignorovala.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block good"><pre>
+CALCULATE (
+    SUM ( Sales[SalesAmount] ),
+    FILTER (
+        ALL ( Product[Color], Product[Brand] ),
+        Product[Color] = "Red"
+            &amp;&amp; Product[Brand] = "Contoso"
+    )
+)
+</pre></div>
+          <p>Filtr se ruší jen na sloupcích Color a Brand, které podmínka používá. Ostatní filtry tabulky Product zůstanou.</p>
+        </div>
+      </div>
+
+      <h3>Dvě podmínky na stejném sloupci</h3>
+      <p>Chceme tržbu za Paris a Torino z tabulky Orders (5.2). Nabízí se zapsat obě města jako dva filtry:</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">❌ Dva filtry</button>
+          <button class="tab-btn" type="button">✅ IN nebo ||</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block bad"><pre>
+Paris Torino =
+CALCULATE (
+    [SalesAmount],
+    Orders[City] = "Paris",
+    Orders[City] = "Torino"
+)
+</pre></div>
+          <p>Míra vrátí <strong>prázdno</strong>. Každá podmínka se přepíše na samostatný seznam hodnot – {Paris} a {Torino} – a filtry v jednom <code>CALCULATE</code> se spojí logickým AND. Řádek, ve kterém je město zároveň Paris i Torino, neexistuje, takže průnik je prázdný.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block good"><pre>
+Paris Torino =
+CALCULATE (
+    [SalesAmount],
+    Orders[City] IN { "Paris", "Torino" }
+)
+
+-- totéž s operátorem OR
+Paris Torino =
+CALCULATE (
+    [SalesAmount],
+    Orders[City] = "Paris" || Orders[City] = "Torino"
+)
+</pre></div>
+          <p>Jedna podmínka vrátí seznam {Paris, Torino}. Výsledek je 15 + 26 + 44 = <strong>85</strong>.</p>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Více hodnot <em>jednoho</em> sloupce patří do jedné podmínky (<code>IN</code> nebo <code>||</code>). Samostatné filtry na stejném sloupci se protnou.</div></div>
+
+      <h3>Podmínka přes více sloupců</h3>
+      <p>Podmínka true / false smí použít i více sloupců, ale <strong>jen z jedné tabulky</strong>:</p>
+
+      <div class="code-block"><pre>
+CALCULATE (
+    SUM ( Sales[SalesAmount] ),
+    Sales[Quantity] * 2 &lt; Sales[Price]
+)
+</pre></div>
+      <p>DAX ji interně přepíše na <code>FILTER</code> nad oběma sloupci:</p>
+      <div class="code-block"><pre>
+FILTER (
+    ALL ( Sales[Quantity], Sales[Price] ),
+    Sales[Quantity] * 2 &lt; Sales[Price]
+)
+</pre></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>
+        <p style="margin:0 0 6px">V podmínce true / false <strong>nesmí být</strong>:</p>
+        <ul style="margin:0">
+          <li>sloupce z různých tabulek,</li>
+          <li>míra,</li>
+          <li>vnořený <code>CALCULATE</code>,</li>
+          <li>funkce, která prochází nebo vrací tabulku (pokud není argumentem agregace).</li>
+        </ul>
+        <p style="margin:6px 0 0">Agregace jako <code>MAX ( Sales[Date] )</code> v podmínce být smí.</p>
+      </div></div>
+    </div>
+
+    <!-- 5.10 -->
+    <div class="section" id="sec-filter-kde" data-toc="FILTER jen kde je potřeba">
+      <div class="section-header"><div class="section-num">5.10</div><h2>FILTER jen tam, kde je potřeba</h2></div>
+      <p>Filtr na celé tabulce je obvykle chyba. Ukážeme tři zápisy stejné podmínky, od nejhoršího k nejlepšímu:</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">❌ Celá tabulka</button>
+          <button class="tab-btn" type="button">✅ Potřebné sloupce</button>
+          <button class="tab-btn" type="button">✅✅ S KEEPFILTERS</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block bad"><pre>
+CALCULATE (
+    SUM ( Sales[SalesAmount] ),
+    FILTER (
+        Sales,
+        Sales[Quantity] * 2 &lt; Sales[Price]
+    )
+)
+</pre></div>
+          <p><code>FILTER</code> prochází všechny řádky faktové tabulky, což je pomalé. Výsledná tabulka obsahuje všechny sloupce Sales, takže jako filtr v CALCULATE přepíše filtry na všech jejích sloupcích (a jako expandovaná tabulka i na dimenzích, viz 5.16).</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block good"><pre>
+CALCULATE (
+    SUM ( Sales[SalesAmount] ),
+    FILTER (
+        ALL ( Sales[Quantity], Sales[Price] ),
+        Sales[Quantity] * 2 &lt; Sales[Price]
+    )
+)
+</pre></div>
+          <p><code>ALL</code> odebere filtr jen na dvou sloupcích, které podmínka potřebuje. <code>FILTER</code> navíc prochází jen jedinečné kombinace dvou sloupců, ne všechny řádky tabulky.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block good"><pre>
+CALCULATE (
+    SUM ( Sales[SalesAmount] ),
+    KEEPFILTERS (
+        FILTER (
+            ALL ( Sales[Quantity], Sales[Price] ),
+            Sales[Quantity] * 2 &lt; Sales[Price]
+        )
+    )
+)
+</pre></div>
+          <p><code>KEEPFILTERS</code> ponechá i dosavadní filtry na Quantity a Price. Nová podmínka se s nimi protne, místo aby je přepsala.</p>
+        </div>
+      </div>
+
+      <h3>Kdy je FILTER nutný</h3>
+      <p>Když podmínka obsahuje míru. Zkrácený zápis to nedovolí, takže míru vyhodnotí až <code>FILTER</code>, a to pro každý řádek tabulky, kterou prochází. Chceme třeba prodeje jen za měsíce, které byly v zisku:</p>
+      <div class="code-block"><pre>
+Sales Profitable Months =
+CALCULATE (
+    [Sales],
+    FILTER ( VALUES ( 'Date'[Month] ), [Profit] &gt; 0 )
+)
+</pre></div>
+      <p><code>FILTER</code> iteruje jen přes viditelné měsíce a <code>[Profit]</code> se díky přechodu kontextu (viz <a href="#sec-prechod">5.13</a>) spočítá pro každý měsíc zvlášť.</p>
+
+      <h3>Text obsahuje: SEARCH v podmínce</h3>
+      <p>Chceme prodeje produktů, které mají v názvu slovo „bike“. I funkce nad textem může být součástí zkrácené podmínky, pokud pracuje s jediným sloupcem:</p>
+      <div class="code-block good"><pre>
+Bike Sales =
+CALCULATE (
+    [Sales],
+    SEARCH ( "bike", 'Product'[Product Name], 1, 0 ) &gt; 0
+)
+</pre></div>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>SEARCH vrací pozici</strong>Kde v názvu text začíná (1, 2 …). Velká a malá písmena nerozlišuje, takže najde „Bike“ i „bike“.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>4. argument = hodnota, když text chybí</strong>Bez něj by <code>SEARCH</code> pro název bez „bike“ vrátil chybu. S nulou je podmínka <code>&gt; 0</code> pravdivá jen u názvů, které text obsahují. Třetí argument (1) je pozice, od které se hledá.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>FILTER netřeba</strong>Podmínka používá jen sloupec <code>'Product'[Product Name]</code>, takže ji DAX sám přepíše na <code>FILTER ( ALL ( 'Product'[Product Name] ), … )</code>.</div></div>
+      <p>Stejně funguje <code>CONTAINSSTRING ( 'Product'[Product Name], "bike" )</code>, která rovnou vrací TRUE / FALSE.</p>
+
+      <p><strong>FILTER je potřeba</strong>, když hledáte ve sloupcích z různých tabulek, třeba „bike“ v názvu produktu <em>nebo</em> v názvu podkategorie. Zkrácená podmínka smí používat jen jednu tabulku, proto <code>FILTER</code> projde produkty a podkategorii si dosáhne přes <code>RELATED</code>:</p>
+      <div class="code-block"><pre>
+Bike Sales Wide =
+CALCULATE (
+    [Sales],
+    FILTER (
+        'Product',
+        SEARCH ( "bike", 'Product'[Product Name], 1, 0 ) &gt; 0
+            || SEARCH ( "bike", RELATED ( 'Product Subcategory'[Subcategory] ), 1, 0 ) &gt; 0
+    )
+)
+</pre></div>
+      <p><code>FILTER</code> tu prochází tabulku Product bez <code>ALL</code>, takže respektuje dosavadní výběr produktů. Produktová dimenze je malá, takže iterace nevadí. Další důvod pro <code>FILTER</code> je míra v podmínce (viz výše).</p>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Filtrujte sloupce, ne tabulky. Kde stačí podmínka, použijte podmínku. <code>FILTER</code> nasaďte jen tam, kde je potřeba, a vždy nad co nejmenší tabulkou.</div></div>
+    </div>
+
+    <!-- 5.11 -->
+    <div class="section" id="sec-vnoreny" data-toc="Vnořený CALCULATE">
+      <div class="section-header"><div class="section-num">5.11</div><h2>Vnořený CALCULATE a KEEPFILTERS</h2></div>
+      <p>Co se stane, když vnořený <code>CALCULATE</code> nastaví filtr na stejný sloupec jako vnější?</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">Bez KEEPFILTERS</button>
+          <button class="tab-btn" type="button">S KEEPFILTERS</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+Color Win =
+CALCULATE (
+    CALCULATE (
+        [Sales],
+        'Product'[Color] IN { "Yellow", "Black" }
+    ),
+    'Product'[Color] = "Blue"
+)
+</pre></div>
+          <p>Filtry se <strong>přepisují</strong>, nedoplňují. Vnější <code>CALCULATE</code> nastaví Blue, vnitřní ho na stejném sloupci nahradí hodnotami Yellow a Black. Vyhraje nejvíce vnořený filtr, takže míra vrátí prodeje žlutých a černých produktů a Blue se zahodí.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+Color Win KF =
+CALCULATE (
+    CALCULATE (
+        [Sales],
+        KEEPFILTERS ( 'Product'[Color] IN { "Yellow", "Black" } )
+    ),
+    'Product'[Color] = "Blue"
+)
+</pre></div>
+          <p><code>KEEPFILTERS</code> vnější filtr drží. Vnitřní filtr ho nepřepíše, ale protne se s ním: barva má být Blue a zároveň Yellow nebo Black. Taková barva neexistuje, takže míra nevrátí nic (BLANK).</p>
+        </div>
+      </div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Stejně se chová i filtr z vizuálu nebo průřezu. Míra <code>CALCULATE ( [Sales], 'Product'[Color] = "Red" )</code> ukáže v řádku Blue prodeje červených produktů. S <code>KEEPFILTERS</code> ukáže v řádku Blue prázdno a hodnotu jen v řádku Red.</div></div>
+    </div>
+
+    <!-- 5.12 -->
+    <div class="section" id="sec-operatory" data-toc="Operátory a modifikátory">
+      <div class="section-header"><div class="section-num">5.12</div><h2>Operátory a modifikátory CALCULATE</h2></div>
+      <p><strong>Operátor</strong> je vnitřní operace, kterou DAX s filtry provádí. <strong>Modifikátor</strong> je funkce zapsaná v <code>CALCULATE</code>, která operaci vyvolá. DAX pracuje s filtry pomocí čtyř operátorů:</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Operátor</th><th>Kdy nastane</th><th>Příklad</th></tr></thead>
+        <tbody>
+          <tr><td><strong>INTERSECT</strong></td><td>více filtrů v jednom CALCULATE se protne</td><td><code>CALCULATE ( [Sales], T[A] = 1, T[B] = 2 )</code></td></tr>
+          <tr><td><strong>OVERWRITE</strong></td><td>vnořený CALCULATE přepíše filtr na stejném sloupci</td><td><code>CALCULATE ( CALCULATE ( [Sales], T[A] = 1 ), T[A] = 2 )</code></td></tr>
+          <tr><td><strong>REMOVEFILTERS</strong></td><td>odstranění filtru pomocí REMOVEFILTERS nebo ALL</td><td><code>CALCULATE ( [Sales], REMOVEFILTERS ( T[A] ) )</code><br><code>CALCULATE ( [Sales], ALL ( T[A] ) )</code></td></tr>
+          <tr><td><strong>ADDFILTER</strong></td><td>filtr se přidá k existujícímu pomocí KEEPFILTERS</td><td><code>CALCULATE ( [Sales], KEEPFILTERS ( T[A] = 1 ) )</code></td></tr>
+        </tbody>
+      </table></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Dva filtry na stejném sloupci: ve vnořeném <code>CALCULATE</code> vnitřní přepíše vnější (OVERWRITE), s <code>KEEPFILTERS</code> se protnou (ADDFILTER).</div></div>
+
+      <h3>Modifikátory</h3>
+      <p>Modifikátor mění chování funkce <code>CALCULATE</code>. Uplatní se dřív než ostatní filtry.</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">REMOVEFILTERS</button>
+          <button class="tab-btn" type="button">USERELATIONSHIP</button>
+          <button class="tab-btn" type="button">CROSSFILTER</button>
+          <button class="tab-btn" type="button">KEEPFILTERS</button>
+        </div>
+        <div class="tab-panel">
+          <p>Odstraní filtry. Není to tabulková funkce, nic nevrací a dá se použít jen jako modifikátor v CALCULATE. <code>ALL</code> umí v CALCULATE totéž, ale jinde se chová jako tabulková funkce.</p>
+          <div class="code-block"><pre>
+CALCULATE ( [Sales], REMOVEFILTERS ( 'Product'[Color] ) )
+</pre></div>
+        </div>
+        <div class="tab-panel">
+          <p>Pro tento výpočet aktivuje neaktivní relaci, třeba podle data expedice místo data objednávky.</p>
+          <div class="code-block"><pre>
+CALCULATE ( [Sales], USERELATIONSHIP ( Sales[ShipDate], 'Date'[Date] ) )
+</pre></div>
+        </div>
+        <div class="tab-panel">
+          <p>Změní směr křížového filtru, a tím propagaci filtru po relaci (podrobně v 5.14).</p>
+          <div class="code-block"><pre>
+CALCULATE (
+    [Sales],
+    CROSSFILTER ( Sales[ProductKey], 'Product'[ProductKey], BOTH )
+)
+</pre></div>
+        </div>
+        <div class="tab-panel">
+          <p>Udrží předchozí filtry a zabrání jejich přepsání (OVERWRITE). Přesněji je to modifikátor <em>filtru</em>, ne samotného CALCULATE: obaluje jeden filtrový argument.</p>
+          <div class="code-block"><pre>
+CALCULATE ( [Sales], KEEPFILTERS ( 'Product'[Color] = "Blue" ) )
+</pre></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5.13 -->
+    <div class="section" id="sec-prechod" data-toc="Přechod kontextu">
+      <div class="section-header"><div class="section-num">5.13</div><h2>Přechod kontextu <span class="badge-adv">Pokročilé</span></h2></div>
+      <p class="lead">Kontext řádku <strong>nefiltruje</strong>. Na filtr ho převede jen <code>CALCULATE</code>, nebo míra, protože ta je v <code>CALCULATE</code> skrytě obalená. Tomuto převodu se říká <strong>přechod kontextu</strong> (<em>context transition</em>).</p>
+
+      <p>Při přechodu kontextu se aktuální řádek stane filtrem: pro každý sloupec tabulky, kterou iterátor prochází, vznikne filtr na hodnotu z aktuálního řádku. Tento filtr pak teče po relacích jako každý jiný.</p>
+
+      <h3>Přechod kontextu v iterátoru</h3>
+      <p>Chceme sečíst tržby po produktech. Porovnejte tři zápisy:</p>
+
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">❌ Bez CALCULATE</button>
+          <button class="tab-btn" type="button">✅ Míra</button>
+          <button class="tab-btn" type="button">✅ Explicitní CALCULATE</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block bad"><pre>
+-- každý produkt sečte všechny prodeje
+Wrong =
+SUMX ( 'Product', SUM ( Sales[SalesAmount] ) )
+</pre></div>
+          <p><code>SUMX</code> vytvoří kontext řádku nad tabulkou Product, ale <code>SUM</code> aktuální řádek „nevidí“. Kontext řádku nefiltruje, takže <code>SUM</code> pro každý produkt sečte všechny prodeje v kontextu filtru. Výsledek je tolikrát větší, kolik je produktů.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block good"><pre>
+-- míra = skrytý CALCULATE
+Right 1 =
+SUMX ( 'Product', [Sales Amount] )
+</pre></div>
+          <p>Volání míry spustí přechod kontextu. Aktuální řádek se stane filtrem na tabulku Product, ten se relací přenese na Sales a míra vrátí tržbu jen tohoto produktu.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block good"><pre>
+-- explicitní CALCULATE
+Right 2 =
+SUMX ( 'Product', CALCULATE ( SUM ( Sales[SalesAmount] ) ) )
+</pre></div>
+          <p>Totéž, jen napsané naplno. <code>CALCULATE</code> bez filtrů nemusí nic přidávat: stačí, že převede kontext řádku na kontext filtru.</p>
+        </div>
+      </div>
+
+      <h3>Přechod kontextu v počítaném sloupci</h3>
+      <p>Stejně se chová i počítaný sloupec, protože i ten má kontext řádku. Vyzkoušejte si v tabulce Product dva sloupce:</p>
+
+      <div class="code-block" data-title="počítané sloupce v Product"><pre>
+SumOfUnitPrice =
+SUM ( Product[Unit Price] )
+
+SumOfUnitPriceCalc =
+CALCULATE ( SUM ( Product[Unit Price] ) )
+</pre></div>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Bez CALCULATE</h4>
+          <div class="sub">SUM nevidí aktuální řádek</div>
+          <ul>
+            <li>V každém řádku je stejné číslo: součet cen všech produktů.</li>
+            <li>Totéž platí pro <code>SUM ( Sales[SalesAmount] )</code>: všude celkový součet tržeb.</li>
+          </ul>
+        </div>
+        <div class="compare-card alt">
+          <h4>S CALCULATE nebo mírou</h4>
+          <div class="sub">řádek se stane filtrem</div>
+          <ul>
+            <li>V každém řádku je cena daného produktu.</li>
+            <li>Se Sales: tržba produktu, a jen u produktů, které nějaké prodeje mají.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Přechod kontextu filtruje podle <strong>hodnot</strong> všech sloupců aktuálního řádku, ne podle jeho pozice. Pokud má tabulka několik úplně stejných řádků, filtr je pustí všechny. <code>SumOfUnitPriceCalc</code> pak u každého z nich ukáže součet za všechny duplicitní řádky, ne jen hodnotu jednoho řádku. U tabulek s jedinečným klíčem tento problém nenastane.</div></div>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div><strong>Pozor na výkon.</strong> Přechod kontextu se provede pro každý řádek iterované tabulky. Nad velkou tabulkou je drahý, proto iterujte přes menší tabulku (dimenzi), ne přes fakta.</div></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Přechod kontextu je i příčinou chyby, kterou ukazuje <a href="kapitola_04_kontext.html#sec-var-chyba">kapitola 4.8</a>: míra <code>[Current Date]</code> volaná uvnitř <code>FILTER</code> vrátí datum aktuálního řádku, ne datum buňky vizuálu.</div></div>
+    </div>
+
+    <!-- 5.14 -->
+    <div class="section" id="sec-relace" data-toc="Směr relací a CROSSFILTER">
+      <div class="section-header"><div class="section-num">5.14</div><h2>Směr relací a CROSSFILTER</h2></div>
+      <p>Filtr se po relaci šíří jen tím směrem, který ukazuje šipka relace v diagramu modelu. U běžné relace 1 : N teče ze strany 1 na stranu N.</p>
+
+      <p>V ukázkovém modelu jsou na tabulku Sales navázané dimenze Customer a Product. Product má nad sebou řetězec Product Subcategory a Product Category:</p>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 760 370" role="img" aria-labelledby="dg-k06-smer">
+          <title id="dg-k06-smer">Model: Customer a Product jsou relací 1:N napojené na Sales, Product Subcategory na Product a Product Category na Product Subcategory. Oranžové šipky ukazují tok filtru z Product Category přes Product Subcategory a Product do Sales; ze Sales do Customer filtr neprojde.</title>
+          <defs><marker id="dg-k06-arr-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker><marker id="dg-k06-arr-rd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="box-grey"/></marker></defs>
+          <rect class="box-dim" x="20" y="40" width="180" height="50" rx="6"/>
+          <text class="t-head" x="110.0" y="70" text-anchor="middle">Customer</text>
+          <rect class="box-fact" x="290" y="40" width="180" height="50" rx="6"/>
+          <text class="t-head" x="380.0" y="70" text-anchor="middle">Sales</text>
+          <rect class="box-dim" x="560" y="40" width="180" height="50" rx="6"/>
+          <text class="t-head" x="650.0" y="70" text-anchor="middle">Product</text>
+          <rect class="box-dim" x="560" y="170" width="180" height="50" rx="6"/>
+          <text class="t-head" x="650.0" y="200" text-anchor="middle">Product Subcategory</text>
+          <rect class="box-dim" x="560" y="300" width="180" height="50" rx="6"/>
+          <text class="t-head" x="650.0" y="330" text-anchor="middle">Product Category</text>
+          <path class="line" d="M200,58 L290,58"/>
+          <text class="t-small" x="206" y="52">1</text>
+          <text class="t-small" x="278" y="52">*</text>
+          <path class="line" d="M560,58 L470,58"/>
+          <text class="t-small" x="548" y="52">1</text>
+          <text class="t-small" x="476" y="52">*</text>
+          <path class="line" d="M620,170 L620,90"/>
+          <text class="t-small" x="626" y="164">1</text>
+          <text class="t-small" x="626" y="106">*</text>
+          <path class="line" d="M620,300 L620,220"/>
+          <text class="t-small" x="626" y="294">1</text>
+          <text class="t-small" x="626" y="236">*</text>
+          <path class="line-accent" d="M690,298 L690,224" marker-end="url(#dg-k06-arr-r)"/>
+          <path class="line-accent" d="M690,168 L690,94" marker-end="url(#dg-k06-arr-r)"/>
+          <path class="line-accent" d="M558,78 L474,78" marker-end="url(#dg-k06-arr-r)"/>
+          <path class="line-dash" d="M288,78 L204,78" marker-end="url(#dg-k06-arr-rd)"/>
+          <path class="line-bad" d="M238,70 L254,86"/>
+          <path class="line-bad" d="M238,86 L254,70"/>
+          <path class="line-accent" d="M20,280 L70,280" marker-end="url(#dg-k06-arr-r)"/>
+          <text x="82" y="285">směr, kterým filtr teče</text>
+          <path class="line-dash" d="M20,312 L70,312" marker-end="url(#dg-k06-arr-rd)"/>
+          <path class="line-bad" d="M38,304 L52,320"/>
+          <path class="line-bad" d="M38,320 L52,304"/>
+          <text x="82" y="317">ze strany N na stranu 1 filtr neprojde</text>
+          <text class="t-small" x="20" y="350">1 = strana 1, * = strana N relace</text>
+        </svg>
+        <figcaption>Oranžové šipky ukazují, kudy filtr teče: z Product Category přes podkategorii a produkt do Sales. Ze Sales do Customer už neprojde.</figcaption>
+      </figure>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Filtr následuje relaci</strong>Product Category → Product Subcategory → Product → Sales. Výběr kategorie se tak dostane až do faktové tabulky.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Opačně neprojde</strong>Filtr na Sales se do Customer ani do Product nedostane. Customer a Product se přes Sales navzájem nefiltrují.</div></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Filtr z dimenzí doteče do faktové tabulky Sales. Ze Sales zpět do dimenzí ne.</div></div>
+
+      <h3>CROSSFILTER: směr jen pro jeden výpočet</h3>
+      <p>Chceme spočítat zákazníky, kteří koupili vybraný produkt. Filtr z Product dojde do Sales, ale do Customer už ne. <code>CROSSFILTER</code> změní směr relace jen během výpočtu v <code>CALCULATE</code>, v modelu zůstane relace jednosměrná:</p>
+
+      <div class="code-block"><pre>
+Počet zákazníků =
+CALCULATE (
+    COUNTROWS ( Customer ),
+    CROSSFILTER (
+        Sales[CustomerKey],
+        Customer[CustomerKey],
+        BOTH
+    )
+)
+</pre></div>
+
+      <p>Syntaxe je <code>CROSSFILTER ( sloupec1, sloupec2, směr )</code>. Sloupec 1 bývá na straně N, sloupec 2 na straně 1. Když je zadáte obráceně, funkce si je sama prohodí.</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Směr</th><th>Co dělá</th></tr></thead>
+        <tbody>
+          <tr><td><code>NONE</code></td><td>relace se nepoužije</td></tr>
+          <tr><td><code>ONEWAY</code></td><td>filtr ze strany 1 na stranu N</td></tr>
+          <tr><td><code>BOTH</code></td><td>filtr oběma směry</td></tr>
+          <tr><td><code>ONEWAY_LEFTFILTERSRIGHT</code></td><td>pro relaci M : N – sloupec 1 filtruje sloupec 2</td></tr>
+          <tr><td><code>ONEWAY_RIGHTFILTERSLEFT</code></td><td>pro relaci M : N – sloupec 2 filtruje sloupec 1</td></tr>
+        </tbody>
+      </table></div>
+
+      <p>U modelu s propojovací tabulkou mezi zákazníky a účty (M : N, viz <a href="kapitola_02_model.html#sec-premostovaci">kapitola 2.7</a>) se stejně otevře cesta z účtu k zákazníkovi:</p>
+      <div class="code-block"><pre>
+CROSSFILTER ( 'Zákazník-Účet'[AccountKey], 'Účet'[AccountKey], BOTH )
+</pre></div>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Obousměrný filtr nastavte raději takto v jedné míře, než ho trvale zapnout na relaci. V modelu může způsobit nejednoznačné cesty a zpomalit všechny výpočty.</div></div>
+    </div>
+
+    <!-- 5.15 -->
+    <div class="section" id="sec-treatas" data-toc="TREATAS">
+      <div class="section-header"><div class="section-num">5.15</div><h2>TREATAS: virtuální relace</h2></div>
+      <p><code>TREATAS</code> použije hodnoty jednoho sloupce jako filtr na jiný sloupec, aniž by mezi tabulkami byla relace v modelu.</p>
+
+      <div class="code-block"><pre>
+Budget Amount =
+CALCULATE (
+    SUM ( Budget[Amount] ),
+    TREATAS (
+        VALUES ( 'Product'[Category] ),
+        Budget[Category]
+    )
+)
+</pre></div>
+      <p>Kategorie viditelné v aktuálním kontextu (třeba v řádku matice) se použijí jako filtr na sloupec <code>Budget[Category]</code>, jako by mezi tabulkami relace byla.</p>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Kdy ji použít</strong>Když tabulky nejde spojit relací, například plán je v jiné granularitě (po kategoriích) než prodeje (po produktech).</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Jak funguje</strong>Sloupce první tabulky se mapují na vyjmenované sloupce. Musí jich být stejný počet a ve stejném pořadí.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Výkon</strong>Fyzická relace je rychlejší. Když ji vytvořit jde, vytvořte ji.</div></div>
+
+      <h3>TREATAS mezi dvěma faktovými tabulkami</h3>
+      <p>Hodnoty pro filtr nemusí pocházet z dimenze. V modelu jsou dvě faktové tabulky, Sales a Returns (reklamace), a obě nesou číslo objednávky. Relace mezi nimi není a ani být nemá: číslo objednávky se může opakovat v obou tabulkách, takže by šlo o nevhodnou relaci M : N. Chceme tržbu objednávek, které byly reklamovány:</p>
+
+      <div class="compare">
+        <div class="compare-card">
+          <h4>Sales</h4>
+          <div class="table-wrap"><table class="compact">
+            <thead><tr><th class="n">OrderNumber</th><th class="n">SalesAmount</th></tr></thead>
+            <tbody>
+              <tr><td class="n">101</td><td class="n">500</td></tr>
+              <tr><td class="n" style="font-weight:700">102</td><td class="n">300</td></tr>
+              <tr><td class="n">103</td><td class="n">200</td></tr>
+              <tr><td class="n" style="font-weight:700">104</td><td class="n">1 000</td></tr>
+            </tbody>
+          </table></div>
+        </div>
+        <div class="compare-card alt">
+          <h4>Returns</h4>
+          <div class="table-wrap"><table class="compact">
+            <thead><tr><th class="n">OrderNumber</th><th>Reason</th></tr></thead>
+            <tbody>
+              <tr><td class="n">102</td><td>Poškozeno</td></tr>
+              <tr><td class="n">104</td><td>Špatná velikost</td></tr>
+              <tr><td class="n">104</td><td>Poškozeno</td></tr>
+            </tbody>
+          </table></div>
+        </div>
+      </div>
+
+      <div class="code-block"><pre>
+Sales of Returned Orders =
+CALCULATE (
+    SUM ( Sales[SalesAmount] ),
+    TREATAS (
+        VALUES ( Returns[OrderNumber] ),
+        Sales[OrderNumber]
+    )
+)
+</pre></div>
+      <p><code>VALUES</code> vrátí čísla objednávek viditelná v Returns, tedy {102, 104}. Duplicitní 104 se započítá jen jednou. <code>TREATAS</code> je použije jako filtr na <code>Sales[OrderNumber]</code> a míra vrátí 300 + 1 000 = <strong>1 300</strong>. Když v průřezu vyberete důvod „Špatná velikost“, zbude v Returns jen objednávka 104 a míra ukáže 1 000.</p>
+
+      <div class="callout warning"><div class="callout-icon">⚠️</div><div>Filtry z dimenzí, které jsou napojené na obě tabulky, platí na obě zvlášť. Pokud je ve vizuálu třeba měsíc a obě tabulky mají relaci na kalendář, sečtou se jen prodeje z tohoto měsíce u objednávek reklamovaných v tomto měsíci. Chcete-li prodej bez ohledu na jeho datum, přidejte do <code>CALCULATE</code> i <code>REMOVEFILTERS ( 'Date' )</code>. Filtr na <code>Returns</code> se ale vyhodnotí ještě v původním kontextu, takže reklamace zůstanou omezené na vybraný měsíc.</div></div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Jde to i bez TREATAS?</div>
+        <div class="collapsible-body">
+          <p>Stejný filtr jde zapsat jako <code>Budget[Category] IN VALUES ( 'Product'[Category] )</code>. <code>TREATAS</code> je ale čitelnější a obvykle efektivnější.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5.16 -->
+    <div class="section" id="sec-expandovana" data-toc="Expandovaná tabulka">
+      <div class="section-header"><div class="section-num">5.16</div><h2>Propagace kontextu a expandovaná tabulka <span class="badge-adv">Pokročilé</span></h2></div>
+      <p>Podívejme se znovu na řetězec Product Category → Product Subcategory → Product. Každá tabulka má vlastní sloupce a klíč, kterým se váže k tabulce nad sebou:</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Tabulka</th><th>Vlastní sloupce</th><th>Klíč k nadřazené tabulce</th></tr></thead>
+        <tbody>
+          <tr><td>Product Category</td><td>ProductCategoryKey, Category</td><td>–</td></tr>
+          <tr><td>Product Subcategory</td><td>ProductSubcategoryKey, Subcategory</td><td>ProductCategoryKey</td></tr>
+          <tr><td>Product</td><td>ProductKey, Product Name, Manufacturer, Color</td><td>ProductSubcategoryKey</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Filtr na sloupec nadřazenou tabulku neovlivní</h3>
+      <p>Ve vizuálu je filtr na <code>Product[Product Name]</code>, tedy na sloupec, který je jen v tabulce Product. Míra</p>
+      <div class="code-block"><pre>
+NbrOfSubcategories =
+COUNTROWS ( 'Product Subcategory' )
+</pre></div>
+      <p>vrátí <strong>44</strong>, tedy všechny podkategorie. Tabulka Product Subcategory sloupec Product Name neobsahuje a filtr k ní po relaci nedoteče, protože by musel jít ze strany N na stranu 1.</p>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 720 418" role="img" aria-labelledby="dg-k06-sloupce">
+          <title id="dg-k06-sloupce">Mřížka sloupců tří tabulek: tmavě modře vlastní sloupce Product Category, Product Subcategory a Product, světle modře sloupce odvozené z nadřazených tabulek. Řádek Product Name je zvýrazněný oranžově a zasahuje jen do tabulky Product.</title>
+          
+          <rect class="box-grey" x="250" y="10" width="150" height="52"/>
+          <text class="t-head" x="325.0" y="32" text-anchor="middle">Product</text>
+          <text class="t-head" x="325.0" y="52" text-anchor="middle">Category</text>
+          <rect class="box-grey" x="400" y="10" width="150" height="52"/>
+          <text class="t-head" x="475.0" y="32" text-anchor="middle">Product</text>
+          <text class="t-head" x="475.0" y="52" text-anchor="middle">Subcategory</text>
+          <rect class="box-grey" x="550" y="10" width="150" height="52"/>
+          <text class="t-head" x="625.0" y="42" text-anchor="middle">Product</text>
+          <text x="28" y="82">Category</text>
+          <path class="line-dash" d="M20,92 L240,92"/>
+          <rect class="box-navy" x="250" y="62" width="150" height="30"/>
+          <rect class="box-dim" x="400" y="62" width="150" height="30"/>
+          <rect class="box-dim" x="550" y="62" width="150" height="30"/>
+          <text x="28" y="112">ProductCategoryKey</text>
+          <path class="line-dash" d="M20,122 L240,122"/>
+          <rect class="box-navy" x="250" y="92" width="150" height="30"/>
+          <rect class="box-dim" x="400" y="92" width="150" height="30"/>
+          <rect class="box-dim" x="550" y="92" width="150" height="30"/>
+          <text x="28" y="142">ProductCategoryKey</text>
+          <path class="line-dash" d="M20,152 L240,152"/>
+          <rect class="box" x="250" y="122" width="150" height="30"/>
+          <rect class="box-navy" x="400" y="122" width="150" height="30"/>
+          <rect class="box-dim" x="550" y="122" width="150" height="30"/>
+          <text x="28" y="172">Subcategory</text>
+          <path class="line-dash" d="M20,182 L240,182"/>
+          <rect class="box" x="250" y="152" width="150" height="30"/>
+          <rect class="box-navy" x="400" y="152" width="150" height="30"/>
+          <rect class="box-dim" x="550" y="152" width="150" height="30"/>
+          <text x="28" y="202">ProductSubcategoryKey</text>
+          <path class="line-dash" d="M20,212 L240,212"/>
+          <rect class="box" x="250" y="182" width="150" height="30"/>
+          <rect class="box-navy" x="400" y="182" width="150" height="30"/>
+          <rect class="box-dim" x="550" y="182" width="150" height="30"/>
+          <text x="28" y="232">ProductSubcategoryKey</text>
+          <path class="line-dash" d="M20,242 L240,242"/>
+          <rect class="box" x="250" y="212" width="150" height="30"/>
+          <rect class="box" x="400" y="212" width="150" height="30"/>
+          <rect class="box-navy" x="550" y="212" width="150" height="30"/>
+          <rect class="box-fact" x="20" y="242" width="680" height="30"/>
+          <text class="t-head" x="28" y="262">Product Name</text>
+          <rect class="hl" x="550" y="242" width="150" height="30"/>
+          <text x="28" y="292">Manufacturer</text>
+          <path class="line-dash" d="M20,302 L240,302"/>
+          <rect class="box" x="250" y="272" width="150" height="30"/>
+          <rect class="box" x="400" y="272" width="150" height="30"/>
+          <rect class="box-navy" x="550" y="272" width="150" height="30"/>
+          <text x="28" y="322">Color</text>
+          <path class="line-dash" d="M20,332 L240,332"/>
+          <rect class="box" x="250" y="302" width="150" height="30"/>
+          <rect class="box" x="400" y="302" width="150" height="30"/>
+          <rect class="box-navy" x="550" y="302" width="150" height="30"/>
+          <text x="28" y="352">ProductKey</text>
+          <path class="line-dash" d="M20,362 L240,362"/>
+          <rect class="box" x="250" y="332" width="150" height="30"/>
+          <rect class="box" x="400" y="332" width="150" height="30"/>
+          <rect class="box-navy" x="550" y="332" width="150" height="30"/>
+          <path class="line" d="M250,10 L250,362"/>
+          <path class="line" d="M400,10 L400,362"/>
+          <path class="line" d="M550,10 L550,362"/>
+          <path class="line" d="M700,10 L700,362"/>
+          <path class="line" d="M250,10 L700,10"/>
+          <path class="line" d="M250,362 L700,362"/>
+          <rect class="box-navy" x="20" y="388" width="28" height="18"/>
+          <text x="58" y="402">vlastní sloupce</text>
+          <rect class="box-dim" x="220" y="388" width="28" height="18"/>
+          <text x="258" y="402">odvozené sloupce</text>
+          <rect class="hl" x="420" y="388" width="28" height="18"/>
+          <text x="458" y="402">filtr na Product Name</text>
+        </svg>
+        <figcaption>Sloupec Product Name patří jen tabulce Product. Product Subcategory ho nemá ani jako odvozený sloupec, a proto ji filtr neovlivní.</figcaption>
+      </figure>
+
+      <div class="callout info"><div class="callout-icon">ℹ️</div><div>Filtr na sloupec, který s ostatními tabulkami není společný, tyto tabulky nijak neovlivní.</div></div>
+
+      <h3>Tabulka jako filtr se expanduje</h3>
+      <p>Když v <code>CALCULATE</code> použijete jako filtr <strong>celou tabulku</strong>, DAX ji vždy expanduje. Expandovaná tabulka obsahuje kromě vlastních sloupců i všechny sloupce tabulek, ke kterým vede relace ve směru N : 1. Logicky si ji představte jako LEFT JOIN tabulky Product s jejími nadřazenými tabulkami. Fyzicky se nic nespojuje.</p>
+
+      <div class="code-block"><pre>
+NbrOfSubcategoriesFilteredByProduct =
+CALCULATE (
+    COUNTROWS ( 'Product Subcategory' ),
+    Product
+)
+</pre></div>
+
+      <figure class="figure diagram">
+        <svg viewBox="0 0 720 450" role="img" aria-labelledby="dg-k06-expand">
+          <title id="dg-k06-expand">Mřížka sloupců tabulek Product Category, Product Subcategory a Product, celá oranžová: filtrem je expandovaná tabulka Product, která obsahuje vlastní sloupce i všechny sloupce Product Subcategory a Product Category.</title>
+          
+          <rect class="box-fact" x="250" y="10" width="150" height="52"/>
+          <text class="t-head" x="325.0" y="32" text-anchor="middle">Product</text>
+          <text class="t-head" x="325.0" y="52" text-anchor="middle">Category</text>
+          <rect class="box-fact" x="400" y="10" width="150" height="52"/>
+          <text class="t-head" x="475.0" y="32" text-anchor="middle">Product</text>
+          <text class="t-head" x="475.0" y="52" text-anchor="middle">Subcategory</text>
+          <rect class="box-fact" x="550" y="10" width="150" height="52"/>
+          <text class="t-head" x="625.0" y="42" text-anchor="middle">Product</text>
+          <text x="28" y="82">Category</text>
+          <path class="line-dash" d="M20,92 L240,92"/>
+          <rect class="hl" x="250" y="62" width="150" height="30"/>
+          <rect class="box-fact" x="400" y="62" width="150" height="30"/>
+          <rect class="box-fact" x="550" y="62" width="150" height="30"/>
+          <text x="28" y="112">ProductCategoryKey</text>
+          <path class="line-dash" d="M20,122 L240,122"/>
+          <rect class="hl" x="250" y="92" width="150" height="30"/>
+          <rect class="box-fact" x="400" y="92" width="150" height="30"/>
+          <rect class="box-fact" x="550" y="92" width="150" height="30"/>
+          <text x="28" y="142">ProductCategoryKey</text>
+          <path class="line-dash" d="M20,152 L240,152"/>
+          <rect class="box-fact" x="250" y="122" width="150" height="30"/>
+          <rect class="hl" x="400" y="122" width="150" height="30"/>
+          <rect class="box-fact" x="550" y="122" width="150" height="30"/>
+          <text x="28" y="172">Subcategory</text>
+          <path class="line-dash" d="M20,182 L240,182"/>
+          <rect class="box-fact" x="250" y="152" width="150" height="30"/>
+          <rect class="hl" x="400" y="152" width="150" height="30"/>
+          <rect class="box-fact" x="550" y="152" width="150" height="30"/>
+          <text x="28" y="202">ProductSubcategoryKey</text>
+          <path class="line-dash" d="M20,212 L240,212"/>
+          <rect class="box-fact" x="250" y="182" width="150" height="30"/>
+          <rect class="hl" x="400" y="182" width="150" height="30"/>
+          <rect class="box-fact" x="550" y="182" width="150" height="30"/>
+          <text x="28" y="232">ProductSubcategoryKey</text>
+          <path class="line-dash" d="M20,242 L240,242"/>
+          <rect class="box" x="250" y="212" width="150" height="30"/>
+          <rect class="box" x="400" y="212" width="150" height="30"/>
+          <rect class="hl" x="550" y="212" width="150" height="30"/>
+          <text x="28" y="262">Product Name</text>
+          <path class="line-dash" d="M20,272 L240,272"/>
+          <rect class="box" x="250" y="242" width="150" height="30"/>
+          <rect class="box" x="400" y="242" width="150" height="30"/>
+          <rect class="hl" x="550" y="242" width="150" height="30"/>
+          <text x="28" y="292">Manufacturer</text>
+          <path class="line-dash" d="M20,302 L240,302"/>
+          <rect class="box" x="250" y="272" width="150" height="30"/>
+          <rect class="box" x="400" y="272" width="150" height="30"/>
+          <rect class="hl" x="550" y="272" width="150" height="30"/>
+          <text x="28" y="322">Color</text>
+          <path class="line-dash" d="M20,332 L240,332"/>
+          <rect class="box" x="250" y="302" width="150" height="30"/>
+          <rect class="box" x="400" y="302" width="150" height="30"/>
+          <rect class="hl" x="550" y="302" width="150" height="30"/>
+          <text x="28" y="352">ProductKey</text>
+          <path class="line-dash" d="M20,362 L240,362"/>
+          <rect class="box" x="250" y="332" width="150" height="30"/>
+          <rect class="box" x="400" y="332" width="150" height="30"/>
+          <rect class="hl" x="550" y="332" width="150" height="30"/>
+          <path class="line" d="M250,10 L250,362"/>
+          <path class="line" d="M400,10 L400,362"/>
+          <path class="line" d="M550,10 L550,362"/>
+          <path class="line" d="M700,10 L700,362"/>
+          <path class="line" d="M250,10 L700,10"/>
+          <path class="line" d="M250,362 L700,362"/>
+          <rect class="hl" x="20" y="388" width="28" height="18"/>
+          <text x="58" y="402">vlastní sloupce tabulky</text>
+          <rect class="box-fact" x="280" y="388" width="28" height="18"/>
+          <text x="318" y="402">sloupce zasažené filtrem Product</text>
+          <text class="t-head" x="700" y="436" text-anchor="end">Filtr = celá expandovaná tabulka Product</text>
+        </svg>
+        <figcaption>Filtrem je celá expandovaná tabulka Product: oranžově jsou zasažené i sloupce podkategorie a kategorie, proto se filtr dostane až k Product Subcategory.</figcaption>
+      </figure>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Filtr je celá expandovaná tabulka Product</strong>Obsahuje i sloupce Subcategory a Category.</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Obsahuje jen viditelné produkty</strong>Tabulka Product se vyhodnotí v aktuálním kontextu, takže v ní zůstanou jen produkty, které prošly filtrem.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Strana 1 je filtrována stranou N</strong>Protože filtr obsahuje i sloupce podkategorií, započítají se jen podkategorie, které mají v kontextu nějaké produkty.</div></div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Filtr na sloupec filtruje jen ten sloupec. Filtr tvořený tabulkou filtruje všechny sloupce její expandované verze, a tím i tabulky na straně 1.</div></div>
+
+      <h3>Expandovaná tabulka u relace M : N</h3>
+      <p>Expandovaná tabulka je i jiný způsob, jak docílit křížového filtrování. V modelu Zákazník – Zákazník-Účet – Účet – Transakce chceme sečíst transakce zákazníka, ale filtr ze zákazníka do transakcí sám nedoteče, protože by musel projít propojovací tabulkou proti směru relace:</p>
+
+      <div class="code-block"><pre>
+SumOfAmount Table Expansion =
+CALCULATE (
+    SUM ( Transakce[Amount] ),
+    'Zákazník-Účet'
+)
+</pre></div>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Filtrem je celá tabulka</strong>Zákazník-Účet včetně sloupců tabulek Účet a Zákazník (expandovaná tabulka).</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>Zákazník ji filtruje</strong>V propojovací tabulce zůstanou jen řádky zákazníků z aktuálního kontextu.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>Přes Účet na Transakce</strong>Filtr obsahuje sloupce Účtu, takže filtruje účty a odtud pokračuje relací 1 : N k transakcím.</div></div>
+
+      <div class="callout success"><div class="callout-icon">✅</div><div>V sumě je jen to, co je skutečně filtrováno: transakce na účtech, které patří vybraným zákazníkům.</div></div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">Praktické využití: podíl podkategorie na kategorii</div>
+        <div class="collapsible-body">
+          <p>Expanze tabulky se hodí i pro procentní podíl na nadřazené úrovni. Jmenovatel má spočítat prodeje celé kategorie, do které podkategorie patří:</p>
+          <div class="code-block"><pre>
+% of Category =
+DIVIDE (
+    [Sales Amount],
+    CALCULATE (
+        [Sales Amount],
+        ALL ( 'Product Subcategory' ),
+        'Product Category'
+    )
+)
+</pre></div>
+          <p><code>ALL ( 'Product Subcategory' )</code> odstraní filtry z podkategorií i z jejich expandované tabulky, tedy i z kategorie. Tabulka <code>'Product Category'</code> jako filtr pak vrátí kategorie viditelné v původním kontextu buňky a filtr na kategorii obnoví. Výsledkem jsou prodeje celé aktuální kategorie. Procenta z nadřazené úrovně podrobněji probírá <a href="kapitola_06_hierarchie.html">kapitola 6</a>.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Ověření -->
+    <div class="section" id="sec-overeni" data-toc="Ověřte si">
+      <div class="section-header"><div class="section-num">✔</div><h2>Ověřte si</h2></div>
+
+      <div class="quiz">
+        <div class="quiz-q">1. V tabulce Orders je v průřezu vybraný Internet. Co ukáže míra <code>RevenueAllChannels</code> z 5.8 v buňce Red + Large?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><strong>127.</strong> <code>ALL ( Orders[Channel] )</code> zruší jen filtr na kanál, takže se sečte Red + Large za Internet (112) i za Store (15).</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">2. Proč míra <code>SUMX ( 'Product', SUM ( Sales[SalesAmount] ) )</code> vrací příliš velké číslo a jak ji opravit?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Kontext řádku nefiltruje, takže <code>SUM</code> pro každý produkt sečte všechny prodeje. Pomůže přechod kontextu: místo <code>SUM</code> použít míru <code>[Sales Amount]</code>, nebo <code>CALCULATE ( SUM ( Sales[SalesAmount] ) )</code>.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">3. Míra obsahuje filtr <code>'Product'[Color] = "Red"</code> a je v matici s barvami na řádcích. Co ukáže v řádku Blue? A co s <code>KEEPFILTERS</code>?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Bez <code>KEEPFILTERS</code> podmínka přepíše filtr na barvu a v řádku Blue budou prodeje červených produktů. S <code>KEEPFILTERS</code> se filtry protnou (Blue a zároveň Red), takže řádek Blue bude prázdný.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">4. Kolik řádků vrátí <code>COUNTROWS ( VALUES ( Product[ProductId] ) )</code> a kolik <code>COUNTROWS ( DISTINCT ( Product[ProductId] ) )</code> v tabulce Product se třemi produkty, když Sales obsahuje i prodeje dvou produktů, které v Product chybí, a nic nefiltruje?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content"><strong>4 a 3.</strong> <code>VALUES</code> započítá prázdný řádek, který vznikl kvůli prodejům bez produktu v dimenzi. <code>DISTINCT</code> ho vynechá.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">5. Proč nejde napsat <code>CALCULATE ( [Sales], [Profit] &gt; 0 )</code>?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Zkrácená podmínka nesmí obsahovat míru. Je potřeba <code>FILTER</code> nad co nejmenší tabulkou, například <code>FILTER ( VALUES ( 'Date'[Month] ), [Profit] &gt; 0 )</code>.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">6. Míra <code>CALCULATE ( [SalesAmount], Orders[City] = "Paris", Orders[City] = "Torino" )</code> vrací prázdno. Proč a jak ji opravit?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Dva filtry na stejném sloupci se v jednom <code>CALCULATE</code> protnou (AND) a žádné město není zároveň Paris i Torino. Obě hodnoty patří do jedné podmínky: <code>Orders[City] IN { "Paris", "Torino" }</code> nebo <code>Orders[City] = "Paris" || Orders[City] = "Torino"</code>. Výsledek je 85.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">7. LOOKUPVALUE najde pro jeden klíč v cílové tabulce dvě různé hodnoty. Co vrátí?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Chybu. Klíči musí odpovídat jedna hodnota. Když se nenajde žádná shoda, vrátí BLANK.</div>
+      </div>
+
+      <div class="quiz">
+        <div class="quiz-q">8. Počítaný sloupec dohledává kurz funkcí LOOKUPVALUE podle data a měny. Pro sobotní objednávku kurz v tabulce není. Co sloupec vrátí a jak to ošetřit?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">LOOKUPVALUE vrátí BLANK, takže prázdná bude i přepočtená částka a součet bude tiše nižší. Ošetří to alternativní výsledek (poslední argument), například poslední známý kurz, nebo doplnění kurzů pro všechny dny v Power Query.</div>
+      </div>
+    </div>
+
+    <div class="collapsible">
+      <div class="collapsible-header">Kam dál – doporučené zdroje</div>
+      <div class="collapsible-body">
+        <ul>
+          <li><a href="https://learn.microsoft.com/dax/related-function-dax" target="_blank" rel="noopener">Microsoft Learn: funkce RELATED</a> a <a href="https://learn.microsoft.com/dax/lookupvalue-function-dax" target="_blank" rel="noopener">LOOKUPVALUE</a></li>
+          <li><a href="https://dax.guide/lookupvalue/" target="_blank" rel="noopener">dax.guide: LOOKUPVALUE</a> a <a href="https://dax.guide/coalesce/" target="_blank" rel="noopener">COALESCE</a></li>
+          <li><a href="https://learn.microsoft.com/en-us/dax/calculate-function-dax" target="_blank" rel="noopener">CALCULATE – dokumentace Microsoft Learn</a></li>
+          <li><a href="https://dax.guide/calculate/" target="_blank" rel="noopener">CALCULATE na dax.guide</a> (syntaxe, příklady, související funkce)</li>
+          <li><a href="https://learn.microsoft.com/en-us/dax/treatas-function-dax" target="_blank" rel="noopener">TREATAS – dokumentace Microsoft Learn</a></li>
+          <li><a href="https://dax.guide/keepfilters/" target="_blank" rel="noopener">KEEPFILTERS na dax.guide</a></li>
+          <li><a href="https://www.sqlbi.com/articles/filter-arguments-in-calculate/" target="_blank" rel="noopener">SQLBI: Filter Arguments in CALCULATE</a> (jak DAX přepisuje podmínky na filtry)</li>
+          <li><a href="https://www.sqlbi.com/articles/understanding-context-transition/" target="_blank" rel="noopener">SQLBI: Understanding Context Transition</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout success"><div class="callout-icon">✅</div><div><strong>Procvičte si:</strong> <a href="cviceni_03_calculate.html">Cvičení 3: Kontext a CALCULATE</a> nad databází AdventureWorks DW 2019.</div></div>
+
+    <div class="summary">
+      <h3>Shrnutí</h3>
+      <ul>
+        <li>Tabulkové funkce vracejí tabulku a dají se skládat: <code>FILTER</code> omezuje řádky, <code>ALL</code> / <code>ALLSELECTED</code> / <code>ALLEXCEPT</code> ruší filtry, <code>VALUES</code> a <code>DISTINCT</code> vracejí viditelné hodnoty.</li>
+        <li>Při porušené referenční integritě vznikne prázdný řádek. <code>VALUES</code> ho počítá, <code>DISTINCT</code> ne.</li>
+        <li><code>LOOKUPVALUE</code> dohledá hodnotu podle klíče i bez relace. Víc různých hodnot vrátí chybu, žádná shoda BLANK, pokud nezadáte alternativní výsledek. Umí hledat podle více kritérií, třeba kurz podle data a měny.</li>
+        <li>Když relace existuje, je <code>RELATED</code> rychlejší a jednodušší. Chybějící pár nahradíte třeba <code>COALESCE ( RELATED ( … ), "Ostatní" )</code>.</li>
+        <li><code>CALCULATE</code> jako jediný mění kontext filtru. Podmínka na sloupci znamená <code>FILTER ( ALL ( sloupec ), … )</code>, takže přepíše filtr jen na svém sloupci. Více hodnot jednoho sloupce zapište do jedné podmínky (<code>IN</code>, <code>||</code>), samostatné filtry se protnou.</li>
+        <li>Filtrujte sloupce, ne tabulky. <code>KEEPFILTERS</code> zabrání přepsání filtru, vnořený CALCULATE bez něj přepisuje.</li>
+        <li>Přechod kontextu převede aktuální řádek na filtr. Spouští ho <code>CALCULATE</code> i každá míra.</li>
+        <li>Filtr teče po relaci ze strany 1 na N. Směr pro jeden výpočet změní <code>CROSSFILTER</code>, bez relace pomůže <code>TREATAS</code>, tabulka použitá jako filtr se expanduje o nadřazené tabulky.</li>
+      </ul>
+    </div>
+
+  </main>
+</div>
+</body>
+</html>
