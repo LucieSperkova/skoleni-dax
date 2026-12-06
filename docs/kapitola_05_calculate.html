@@ -1056,21 +1056,7 @@ CALCULATE (
         <figcaption>Průřez kanálu se neuplatní, barva ano: buňka Green / Celkem sečte orámované zelené řádky ze Store i z Internetu (436).</figcaption>
       </figure>
 
-      <p>Celá matice v porovnání s mírou bez <code>ALL</code>:</p>
-
-      <div class="table-wrap"><table class="compact">
-        <thead>
-          <tr><th>Color</th><th class="n">Large: Sales</th><th class="n">Large: All</th><th class="n">Small: Sales</th><th class="n">Small: All</th><th class="n">Celkem: Sales</th><th class="n">Celkem: All</th></tr>
-        </thead>
-        <tbody>
-          <tr><td>Green</td><td class="n">192</td><td class="n">236</td><td class="n">128</td><td class="n">200</td><td class="n">320</td><td class="n" style="background:var(--orange-soft);font-weight:700">436</td></tr>
-          <tr><td>Red</td><td class="n">112</td><td class="n">127</td><td class="n">110</td><td class="n">136</td><td class="n">222</td><td class="n">263</td></tr>
-          <tr class="total"><td>Celkem</td><td class="n">304</td><td class="n">363</td><td class="n">238</td><td class="n">336</td><td class="n">542</td><td class="n">699</td></tr>
-        </tbody>
-      </table></div>
-      <p class="table-caption">„Sales“ = SalesAmount (respektuje průřez), „All“ = RevenueAllChannels (průřez kanálu ignoruje).</p>
-
-      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>436 = 320 + 44 + 72</strong>Green celkem za Internet a navíc za Store (Torino a New York). Barva dál filtruje, kanál ne.</div></div>
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>436 = 44 + 72 + 192 + 128</strong>Zelené řádky ze Store (Torino a New York) i z Internetu. Barva dál filtruje, kanál ne. Bez <code>ALL</code> by buňka respektovala průřez a ukázala jen Internet: 192 + 128 = 320.</div></div>
       <div class="step"><div class="step-num">2</div><div class="step-content"><strong>699 = všechny kanály</strong>V celkovém součtu nefiltruje barva ani velikost a kanál je zrušený, takže vyjde tržba za celou tabulku.</div></div>
 
       <div class="callout key"><div class="callout-icon">🔑</div><div>Srovnejte s <code>Revenue_All</code> z 5.3, který měl všude 699. <code>ALL</code> na jednom sloupci odstraní filtr jen z něj, barva a velikost dál filtrují.</div></div>

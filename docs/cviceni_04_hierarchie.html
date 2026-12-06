@@ -162,10 +162,11 @@ IF (
 
       <div class="task" id="ukol-4-6">
         <div class="task-title"><span class="task-num">Úkol 4.6</span>Pořadí ve výběru</div>
-        <p>Přidejte průřez podle kategorie (<code>DimProduct[Category]</code>) a vyberte Clothing. Proč první oblečení nemá pořadí 1? Upravte míru tak, aby pořadí platilo v rámci výběru v průřezu.</p>
+        <p>Přidejte průřez podle kategorie (<code>DimProduct[Category]</code>) a vyberte Clothing. Oblečení má pořadí od 1, přestože míra používá <code>ALL</code>. Proč? Pak průřez přepněte na <code>DimProduct[EnglishProductName]</code> a vyberte v něm Long-Sleeve Logo Jersey, L, Classic Vest, S a Racing Socks, M. Proč teď pořadí nezačíná od 1? Upravte míru tak, aby pořadí platilo v rámci výběru v průřezu.</p>
+        <div class="check-value"><strong>Kontrola:</strong> s výběrem produktů dá <code>Product Rank</code> 101, 124 a 129, upravená míra 1, 2 a 3</div>
         <button class="hint-toggle" type="button">Zobrazit řešení</button>
         <div class="hint-content">
-          <p><code>ALL ( DimProduct[EnglishProductName] )</code> vrací všechny produkty, takže oblečení soutěží i s koly. Pro pořadí v rámci výběru použijte <code>ALLSELECTED</code>:</p>
+          <p><code>ALL ( DimProduct[EnglishProductName] )</code> odstraní filtr jen ze sloupce s názvem produktu. Výběr kategorie leží na jiném sloupci, a proto zůstane: kola a doplňky mají v kontextu Clothing prázdné tržby a skončí na konci pořadí. Výběr produktů v průřezu ale leží přímo na <code>EnglishProductName</code>, <code>ALL</code> ho zahodí a vybrané produkty soutěží se všemi ostatními. Pro pořadí v rámci výběru použijte <code>ALLSELECTED</code>, který ruší jen filtry z vizuálu a výběr v průřezu zachová:</p>
           <div class="code-block" data-title="míra"><pre>
 Product Rank Selected =
 IF (
