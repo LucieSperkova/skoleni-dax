@@ -63,7 +63,8 @@ DIVIDE (
 
       <div class="task" id="ukol-3-2">
         <div class="task-title"><span class="task-num">Úkol 3.2</span>Podíl na viditelném celku</div>
-        <p>Přidejte na stránku průřez podle země (<code>DimGeography[EnglishCountryRegionName]</code>) a vyberte v něm United States. Proč se součet <code>% of All Products</code> v matici nerovná 100 %? Napište míru <code>% of Visible</code>, která vztáhne podíl k tomu, co uživatel vybral v průřezu.</p>
+        <p>Přidejte na stránku průřez podle kategorie (<code>DimProduct[Category]</code>) a vyberte v něm Bikes a Accessories. Proč se součet <code>% of All Products</code> v matici nerovná 100 %? Napište míru <code>% of Visible</code>, která vztáhne podíl k tomu, co uživatel vybral v průřezu.</p>
+        <div class="check-value"><strong>Kontrola:</strong> <code>% of All Products</code> Bikes 96,46 %, Accessories 2,39 %, celkem 98,84 %; <code>% of Visible</code> Bikes 97,59 %, Accessories 2,41 %, celkem 100 %</div>
         <button class="hint-toggle" type="button">Zobrazit řešení</button>
         <div class="hint-content">
           <div class="code-block" data-title="míra"><pre>
@@ -73,7 +74,7 @@ DIVIDE (
     CALCULATE ( [Total Sales], ALLSELECTED ( DimProduct ) )
 )
 </pre></div>
-          <p>Průřez filtruje zemi, ne produkt, a proto ho <code>ALL ( DimProduct )</code> nechá být. Řádek Celkem matice ale ukazuje součet všech kategorií pro vybranou zemi. <code>ALLSELECTED</code> odstraní jen filtry, které vznikly uvnitř vizuálu (řádky matice), a výběr v průřezech zachová (<a href="kapitola_05_calculate.html#sec-tabulkove">kapitola 5.1</a>). Rozdíl mezi oběma mírami uvidíte, když v průřezu vyberete kategorii: <code>% of Visible</code> dá té kategorii 100 %.</p>
+          <p>Průřez filtruje kategorii, tedy sloupec tabulky <code>DimProduct</code>, a <code>ALL ( DimProduct )</code> ho proto zahodí spolu s řádky matice. Jmenovatel <code>% of All Products</code> jsou tržby za všechny produkty včetně Clothing a Components, které v matici nejsou. <code>ALLSELECTED</code> odstraní jen filtry, které vznikly uvnitř vizuálu (řádky matice), a výběr v průřezu zachová (<a href="kapitola_05_calculate.html#sec-tabulkove">kapitola 5.1</a>). Průřez nad jinou tabulkou, třeba podle země, by rozdíl neukázal: <code>ALL ( DimProduct )</code> filtr země neodstraní a obě míry by daly stejná čísla.</p>
         </div>
       </div>
     </div>
@@ -228,10 +229,10 @@ CALCULATE (
       <div class="task" id="ukol-3-8">
         <div class="task-title"><span class="task-num">Úkol 3.8</span>Počet zákazníků podle kategorie</div>
         <p>Napište míru <code>Customer Count</code> jako <code>COUNTROWS ( DimCustomer )</code> a dejte ji do tabulky podle <code>DimProduct[Category]</code>. Proč je u všech kategorií 18 484? Opravte míru tak, aby počítala jen zákazníky, kteří v kategorii nakoupili, a relaci v modelu přitom nechte jednosměrnou.</p>
-        <div class="check-value"><strong>Kontrola:</strong> Accessories 15 114, Bikes 9 132, Clothing 6 852</div>
+        <div class="check-value"><strong>Kontrola:</strong> před opravou 18 484 i u Components a prázdné kategorie, po opravě Accessories 15 114, Bikes 9 132, Clothing 6 852 a Components s prázdnou kategorií zmizí (nikdo v nich nenakoupil)</div>
         <button class="hint-toggle" type="button">Zobrazit řešení</button>
         <div class="hint-content">
-          <p>Filtr z produktu doteče do prodejů, ale z prodejů do zákazníků proti směru relace neprojde. <code>CROSSFILTER</code> otočí směr jen pro tuto míru (<a href="kapitola_05_calculate.html#sec-relace">kapitola 5.14</a>):</p>
+          <p>Filtr z produktu doteče do prodejů, ale z prodejů do zákazníků proti směru relace neprojde. <code>CROSSFILTER</code> s argumentem <code>BOTH</code> zapne jen pro tuto míru filtrování oběma směry, takže filtr projde z prodejů až k zákazníkům (<a href="kapitola_05_calculate.html#sec-relace">kapitola 5.14</a>):</p>
           <div class="code-block" data-title="míra"><pre>
 Customer Count =
 CALCULATE (
