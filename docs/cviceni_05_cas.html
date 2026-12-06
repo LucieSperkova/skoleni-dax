@@ -90,10 +90,10 @@ CALCULATE (
 )
 
 Sales YoY % =
-VAR Current = [Total Sales]
-VAR Previous = [Sales PY]
+VAR CurrentSales = [Total Sales]
+VAR PreviousSales = [Sales PY]
 RETURN
-    DIVIDE ( Current - Previous, Previous )
+    DIVIDE ( CurrentSales - PreviousSales, PreviousSales )
 </pre></div>
           <p>V roce 2011 je meziroční změna obří: v minulém roce 2010 jsou jen tři prosincové dny (43 421,04). V ostatních měsících roku 2011 minulý rok chybí a <code>DIVIDE</code> vrátí prázdnou hodnotu místo chyby. U neúplných období srovnání s minulým rokem nedává smysl. Jak taková období skrýt, ukazuje <a href="kapitola_07_cas.html#sec-chyby">kapitola 7</a>.</p>
         </div>
