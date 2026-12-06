@@ -777,6 +777,21 @@ ORDER BY 'Product'[Unit Price] DESC
 
       <div class="callout warning"><div class="callout-icon">⚠️</div><div><code>TOPN</code> výsledek neřadí, jen vybírá řádky. Pořadí zajistí až <code>ORDER BY</code>. Když se na N-tém místě shoduje víc řádků, vrátí jich TOPN víc než N.</div></div>
 
+      <h3>Stejný výraz jako počítaná tabulka</h3>
+      <p>Tabulkový výraz za <code>EVALUATE</code> můžete beze změny vložit do modelu jako počítanou tabulku (Modelování › Nová tabulka). Vznikne z něj statický žebříček:</p>
+      <div class="code-block" data-title="počítaná tabulka"><pre>
+Top 10 Products =
+TOPN (
+    10,
+    ADDCOLUMNS (
+        VALUES ( Product[Product Name] ),
+        "Sales", CALCULATE ( SUM ( Sales[Quantity] ) )
+    ),
+    [Sales]
+)
+</pre></div>
+      <p>Na rozdíl od dotazu se počítaná tabulka spočítá jen jednou, při aktualizaci dat, a pak už jen leží v modelu. Když v sestavě vyberete v průřezu rok, tabulka se nezmění a pořád ukazuje deset produktů za celé období. Pro žebříček, který reaguje na výběr, použijte míru s <code>RANKX</code> nebo filtr <em>Prvních N</em> ve vizuálu.</p>
+
       <h3>GENERATE</h3>
       <p><code>GENERATE</code> vezme každý řádek první tabulky, v jeho kontextu vyhodnotí druhou tabulku a výsledky spojí. Je to obdoba <strong>CROSS APPLY</strong> v SQL.</p>
 
