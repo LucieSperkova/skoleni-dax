@@ -935,6 +935,129 @@ CALCULATE (
 
       <p><code>ALL ( Orders[Channel] )</code> je tady modifikátor: odstraní filtr jen ze sloupce Channel. V matici s průřezem <em>Channel = Internet</em> to vypadá takto:</p>
 
+      <figure class="figure diagram">
+        <svg viewBox="0 0 780 470" role="img" aria-labelledby="dg-k05-calc-all">
+          <title id="dg-k05-calc-all">Tabulka Orders: čtyři řádky s barvou Green (Torino a New York ve Store, dva řádky Internet) jsou orámované oranžově, řádky Red jsou šedé. Průřez Channel s výběrem Internet je přeškrtnutý, protože ALL ( Orders[Channel] ) zruší jen filtr kanálu. Záhlaví matice dál filtrují, takže buňka Green / Celkem v RevenueAllChannels sečte zelené řádky všech kanálů: 44 + 72 + 192 + 128 = 436.</title>
+          <defs><marker id="dg-k05-arr-ca" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hl"/></marker></defs>
+          <text class="t-head" x="20" y="20">Orders</text>
+          <rect class="box-navy" x="20" y="30" width="470" height="26"/>
+          <text class="t-light" x="28" y="48">City</text>
+          <text class="t-light" x="100" y="48">Channel</text>
+          <text class="t-light" x="170" y="48">Color</text>
+          <text class="t-light" x="226" y="48">Size</text>
+          <text class="t-light" x="332" y="48" text-anchor="end">Quantity</text>
+          <text class="t-light" x="382" y="48" text-anchor="end">Price</text>
+          <text class="t-light" x="482" y="48" text-anchor="end">SalesAmount</text>
+          <rect class="box-grey" x="20" y="56" width="470" height="24"/>
+          <text class="t-small" x="28" y="73">Paris</text>
+          <text class="t-small" x="100" y="73">Store</text>
+          <text class="t-small" x="170" y="73">Red</text>
+          <text class="t-small" x="226" y="73">Large</text>
+          <text class="t-small" x="332" y="73" text-anchor="end">1</text>
+          <text class="t-small" x="382" y="73" text-anchor="end">15</text>
+          <text class="t-small" x="482" y="73" text-anchor="end">15</text>
+          <rect class="box-grey" x="20" y="80" width="470" height="24"/>
+          <text class="t-small" x="28" y="97">Paris</text>
+          <text class="t-small" x="100" y="97">Store</text>
+          <text class="t-small" x="170" y="97">Red</text>
+          <text class="t-small" x="226" y="97">Small</text>
+          <text class="t-small" x="332" y="97" text-anchor="end">2</text>
+          <text class="t-small" x="382" y="97" text-anchor="end">13</text>
+          <text class="t-small" x="482" y="97" text-anchor="end">26</text>
+          <rect class="box-fact" x="20" y="104" width="470" height="24"/>
+          <text x="28" y="121">Torino</text>
+          <text x="100" y="121">Store</text>
+          <text x="170" y="121">Green</text>
+          <text x="226" y="121">Large</text>
+          <text x="332" y="121" text-anchor="end">4</text>
+          <text x="382" y="121" text-anchor="end">11</text>
+          <text x="482" y="121" text-anchor="end">44</text>
+          <rect class="box-fact" x="20" y="128" width="470" height="24"/>
+          <text x="28" y="145">New York</text>
+          <text x="100" y="145">Store</text>
+          <text x="170" y="145">Green</text>
+          <text x="226" y="145">Small</text>
+          <text x="332" y="145" text-anchor="end">8</text>
+          <text x="382" y="145" text-anchor="end">9</text>
+          <text x="482" y="145" text-anchor="end">72</text>
+          <rect class="box-grey" x="20" y="152" width="470" height="24"/>
+          <text class="t-small" x="100" y="169">Internet</text>
+          <text class="t-small" x="170" y="169">Red</text>
+          <text class="t-small" x="226" y="169">Large</text>
+          <text class="t-small" x="332" y="169" text-anchor="end">16</text>
+          <text class="t-small" x="382" y="169" text-anchor="end">7</text>
+          <text class="t-small" x="482" y="169" text-anchor="end">112</text>
+          <rect class="box-grey" x="20" y="176" width="470" height="24"/>
+          <text class="t-small" x="100" y="193">Internet</text>
+          <text class="t-small" x="170" y="193">Red</text>
+          <text class="t-small" x="226" y="193">Small</text>
+          <text class="t-small" x="332" y="193" text-anchor="end">22</text>
+          <text class="t-small" x="382" y="193" text-anchor="end">5</text>
+          <text class="t-small" x="482" y="193" text-anchor="end">110</text>
+          <rect class="box-fact" x="20" y="200" width="470" height="24"/>
+          <text x="100" y="217">Internet</text>
+          <text x="170" y="217">Green</text>
+          <text x="226" y="217">Large</text>
+          <text x="332" y="217" text-anchor="end">64</text>
+          <text x="382" y="217" text-anchor="end">3</text>
+          <text x="482" y="217" text-anchor="end">192</text>
+          <rect class="box-fact" x="20" y="224" width="470" height="24"/>
+          <text x="100" y="241">Internet</text>
+          <text x="170" y="241">Green</text>
+          <text x="226" y="241">Small</text>
+          <text x="332" y="241" text-anchor="end">128</text>
+          <text x="382" y="241" text-anchor="end">1</text>
+          <text x="482" y="241" text-anchor="end">128</text>
+          <rect class="box" x="20" y="248" width="470" height="24"/>
+          <text class="t-head" x="28" y="265">Celkem</text>
+          <text class="t-head" x="332" y="265" text-anchor="end">245</text>
+          <text class="t-head" x="382" y="265" text-anchor="end">64</text>
+          <text class="t-head" x="482" y="265" text-anchor="end">699</text>
+          <rect class="line-accent" x="20" y="104" width="470" height="48"/>
+          <rect class="line-accent" x="20" y="200" width="470" height="48"/>
+          <text class="t-small" x="502" y="121">Green ve všech kanálech:</text>
+          <text class="t-small" x="502" y="137">Store i Internet</text>
+          <text class="t-small" x="502" y="222">44 + 72 + 192 + 128 = 436</text>
+          <rect class="box" x="20" y="320" width="150" height="80" rx="4"/>
+          <text class="t-head" x="32" y="342">Channel</text>
+          <rect class="hl" x="34" y="355" width="12" height="12"/>
+          <text x="54" y="366">Internet</text>
+          <rect class="box" x="34" y="377" width="12" height="12"/>
+          <text x="54" y="388">Store</text>
+          <path class="line-bad" d="M24,396 L166,324"/>
+          <path class="line-bad" d="M24,324 L166,396"/>
+          <text class="t-small" x="20" y="418">ALL ( Orders[Channel] ) zruší</text>
+          <text class="t-small" x="20" y="434">jen filtr kanálu</text>
+          <text class="t-head" x="430" y="322">RevenueAllChannels</text>
+          <rect class="box-navy" x="430" y="330" width="310" height="26"/>
+          <text class="t-light" x="438" y="348">Color</text>
+          <text class="t-light" x="577" y="348" text-anchor="end">Large</text>
+          <text class="t-light" x="652" y="348" text-anchor="end">Small</text>
+          <text class="t-light" x="732" y="348" text-anchor="end">Celkem</text>
+          <rect class="box-fact" x="430" y="356" width="310" height="24"/>
+          <text x="438" y="373">Green</text>
+          <text x="577" y="373" text-anchor="end">236</text>
+          <text x="652" y="373" text-anchor="end">200</text>
+          <rect class="box-navy" x="664" y="356" width="76" height="24"/>
+          <text class="t-light" x="732" y="373" text-anchor="end">436</text>
+          <rect class="box-fact" x="430" y="380" width="310" height="24"/>
+          <text x="438" y="397">Red</text>
+          <text x="577" y="397" text-anchor="end">127</text>
+          <text x="652" y="397" text-anchor="end">136</text>
+          <text x="732" y="397" text-anchor="end">263</text>
+          <rect class="box-fact" x="430" y="404" width="310" height="24"/>
+          <text class="t-head" x="438" y="421">Celkem</text>
+          <text class="t-head" x="577" y="421" text-anchor="end">363</text>
+          <text class="t-head" x="652" y="421" text-anchor="end">336</text>
+          <text class="t-head" x="732" y="421" text-anchor="end">699</text>
+          <text class="t-small" x="430" y="452">barva a velikost v záhlaví dál filtrují</text>
+          <path class="line-accent" d="M490,236 L760,236 L760,368 L744,368" marker-end="url(#dg-k05-arr-ca)"/>
+        </svg>
+        <figcaption>Průřez kanálu se neuplatní, barva ano: buňka Green / Celkem sečte orámované zelené řádky ze Store i z Internetu (436).</figcaption>
+      </figure>
+
+      <p>Celá matice v porovnání s mírou bez <code>ALL</code>:</p>
+
       <div class="table-wrap"><table class="compact">
         <thead>
           <tr><th>Color</th><th class="n">Large: Sales</th><th class="n">Large: All</th><th class="n">Small: Sales</th><th class="n">Small: All</th><th class="n">Celkem: Sales</th><th class="n">Celkem: All</th></tr>

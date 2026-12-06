@@ -31,7 +31,7 @@
         <li>na příkladu zisku porovnáte počítaný sloupec a míru,</li>
         <li>založíte tabulku měr a napíšete základní míry s <code>SUM</code>, <code>COUNTROWS</code>, <code>DISTINCTCOUNT</code> a <code>DIVIDE</code>,</li>
         <li>vyzkoušíte iterátor <code>SUMX</code> a výsledky ověříte v matici,</li>
-        <li>spočítáte věk zákazníka, seřadíte kategorie a vytvoříte počítané tabulky s <code>DATATABLE</code> a <code>TOPN</code>.</li>
+        <li>spočítáte věk zákazníka, seřadíte kategorie a vytvoříte počítanou tabulku s <code>DATATABLE</code>.</li>
       </ul>
     </div>
 
@@ -346,27 +346,6 @@ DATATABLE (
         </div>
       </div>
 
-      <div class="task" id="ukol-2-13">
-        <div class="task-title"><span class="task-num">Úkol 2.13</span>TOP 10 produktů jako tabulka</div>
-        <p>Vytvořte počítanou tabulku <code>Top 10 Products</code> s deseti nejprodávanějšími produkty a jejich tržbami. Pak přidejte na stránku průřez podle roku a vyberte 2012. Změní se tabulka?</p>
-        <div class="check-value"><strong>Kontrola:</strong> 10 řádků, první Mountain-200 Black, 46 (1 373 469,55), desátý Road-150 Red, 56 (1 055 589,65)</div>
-        <button class="hint-toggle" type="button">Zobrazit řešení</button>
-        <div class="hint-content">
-          <div class="code-block" data-title="počítaná tabulka"><pre>
-Top 10 Products =
-TOPN (
-    10,
-    ADDCOLUMNS (
-        VALUES ( DimProduct[EnglishProductName] ),
-        "Sales", [Total Sales]
-    ),
-    [Sales], DESC
-)
-</pre></div>
-          <p><code>ADDCOLUMNS</code> přidá ke každému názvu produktu tržby. Míra se díky přechodu kontextu spočítá pro každý produkt zvlášť. <code>TOPN</code> pak vybere deset řádků s nejvyššími tržbami. Tabulka se na průřez nezmění: počítaná tabulka se spočítá jednou při aktualizaci a na filtry v sestavě nereaguje. Pro žebříček, který reaguje na výběr, použijte míru s <code>RANKX</code> (cvičení 4) nebo filtr <em>Prvních N</em> ve vizuálu.</p>
-        </div>
-      </div>
-
       <div class="step"><div class="step-num">1</div><div class="step-content"><strong>Uložte soubor</strong>Soubor › Uložit. Míry z tohoto cvičení budete potřebovat v dalších.</div></div>
     </div>
 
@@ -381,7 +360,7 @@ TOPN (
           <li>tabulka <code>_Measures</code> obsahuje osm základních měr s nastaveným formátem a míru <code>Sales Qty x Price</code>,</li>
           <li>matice podle kategorií ukazuje celkovou marži 41,15 % a 27 659 objednávek,</li>
           <li><code>DimCustomer</code> má sloupce <code>Age</code> a <code>Age Category</code> s řazením od nejmladších,</li>
-          <li>v modelu jsou počítané tabulky <code>PriceBands</code> (s relací na <code>DimProduct</code>) a <code>Top 10 Products</code>.</li>
+          <li>v modelu je počítaná tabulka <code>PriceBands</code> s relací na <code>DimProduct</code>.</li>
         </ul>
       </div>
     </div>

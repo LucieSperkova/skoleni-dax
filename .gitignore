@@ -10,3 +10,6 @@ __pycache__/
 *.log
 .DS_Store
 Thumbs.db
+
+# Řešení cvičení (pbix a jejich zdrojový projekt) se rozdávají zvlášť, ne veřejně
+reseni/

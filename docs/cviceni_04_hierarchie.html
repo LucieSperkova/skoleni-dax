@@ -124,11 +124,11 @@ PATHLENGTH ( DimEmployee[Path] )
         <div class="hint-content">
           <div class="code-block" data-title="počítaný sloupec v DimEmployee (Level 2, ostatní obdobně)"><pre>
 Level 2 =
-VAR Key = PATHITEM ( DimEmployee[Path], 2, INTEGER )
+VAR ManagerKey = PATHITEM ( DimEmployee[Path], 2, INTEGER )
 RETURN
     LOOKUPVALUE (
         DimEmployee[Full Name],
-        DimEmployee[EmployeeKey], Key
+        DimEmployee[EmployeeKey], ManagerKey
     )
 </pre></div>
           <p><code>PATHITEM</code> vrátí klíč na zadané pozici cesty (třetí argument <code>INTEGER</code> ho převede na číslo) a <code>LOOKUPVALUE</code> k němu najde jméno. Zaměstnanec na nižší úrovni nemá vyšší pozice vyplněné. Chcete-li v matici místo prázdných řádků vidět jméno zaměstnance, vraťte místo BLANK jméno z předchozí úrovně. Počet zjistíte maticí s hierarchií Organizace a mírou <code>COUNTROWS ( DimEmployee )</code>. Číslo 202 zahrnuje Petera Krebse i všechny zaměstnance pod ním na nižších úrovních. Prázdný řádek na 2. úrovni je samotný generální ředitel, který žádného nadřízeného nemá.</p>
