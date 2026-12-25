@@ -33,6 +33,7 @@
         <li>sestavit dotaz z částí <code>DEFINE</code>, <code>EVALUATE</code>, <code>ORDER BY</code> a <code>START AT</code>,</li>
         <li>vybrat správnou tabulkovou funkci: <code>CALCULATETABLE</code>, <code>FILTER</code>, <code>SELECTCOLUMNS</code>, <code>ADDCOLUMNS</code>, <code>SUMMARIZECOLUMNS</code>, <code>TOPN</code>, <code>GENERATE</code> a další,</li>
         <li>vytvořit malou tabulku přímo v kódu (<code>ROW</code>, <code>{ }</code>, <code>DATATABLE</code>) a definovat míru jen pro jeden dotaz,</li>
+        <li>převést běžný dotaz SQL do DAX a poznat, kde se jejich výsledky liší,</li>
         <li>napsat parametrizovaný dotaz DAX jako datovou sadu stránkované sestavy (Power BI Report Builder).</li>
       </ul>
     </div>
@@ -253,7 +254,7 @@ DEFINE
           <tr><td>Míra v kartě</td><td>Kalkulační</td><td><code>[Sales Amount]</code> vrací číslo</td></tr>
           <tr><td>Počítaný sloupec</td><td>Kalkulační</td><td><code>Margin = Sales[Net Price] - Sales[Unit Cost]</code> vrací hodnotu pro každý řádek</td></tr>
           <tr><td>Dotaz v DAX Studiu nebo DAX Query View</td><td>Dotazovací</td><td><code>EVALUATE SUMMARIZECOLUMNS ( … ) ORDER BY …</code></td></tr>
-          <tr><td>Datová sada stránkované sestavy</td><td>Dotazovací</td><td><code>EVALUATE FILTER ( Sales, Sales[Quantity] &gt; 10 )</code> (viz 3.15)</td></tr>
+          <tr><td>Datová sada stránkované sestavy</td><td>Dotazovací</td><td><code>EVALUATE FILTER ( Sales, Sales[Quantity] &gt; 10 )</code> (viz 3.16)</td></tr>
         </tbody>
       </table></div>
 
@@ -1006,10 +1007,118 @@ ADDCOLUMNS (
       <div class="callout success"><div class="callout-icon">✅</div><div>Definici existující míry nemusíte opisovat. Pravým tlačítkem na míru v panelu Data ji necháte vložit do dotazu (rychlý dotaz <em>Definovat a vyhodnotit</em>), upravíte ji a vyzkoušíte. Když jste spokojeni, uložíte ji zpět do modelu (viz 3.4).</div></div>
     </div>
 
-
     <!-- 3.15 -->
+    <div class="section" id="sec-sql-dax" data-toc="Z SQL do DAX">
+      <div class="section-header"><div class="section-num">3.15</div><h2>Z SQL do DAX: převodní tabulka</h2></div>
+      <p class="lead">Znáte SQL? Většinu dotazů převedete podle tabulky níže. Pozor ale na místa, kde podobný zápis vrátí jiný výsledek, těm se věnuje druhá část sekce.</p>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Co chcete</th><th>SQL</th><th>DAX</th><th>Podrobně</th></tr></thead>
+        <tbody>
+          <tr><td>Celá tabulka</td><td><code>SELECT * FROM Product</code></td><td><code>EVALUATE 'Product'</code></td><td><a href="#sec-evaluate">3.6</a></td></tr>
+          <tr><td>Seřadit výsledek</td><td><code>ORDER BY Color</code></td><td><code>ORDER BY 'Product'[Color]</code></td><td><a href="#sec-evaluate">3.6</a></td></tr>
+          <tr><td>Jen některé sloupce</td><td><code>SELECT Color, Brand</code></td><td><code>SELECTCOLUMNS</code></td><td><a href="#sec-selectcolumns">3.9</a></td></tr>
+          <tr><td>Kombinace bez duplicit</td><td><code>SELECT DISTINCT Color, Brand</code></td><td><code>SUMMARIZE ( 'Product', 'Product'[Color], 'Product'[Brand] )</code></td><td><a href="#sec-summarizecolumns">3.10</a></td></tr>
+          <tr><td>Filtr řádků</td><td><code>WHERE Color = 'Red'</code></td><td><code>CALCULATETABLE</code> nebo <code>FILTER</code></td><td><a href="#sec-calculatetable">3.7</a>, <a href="#sec-filter">3.8</a></td></tr>
+          <tr><td>Hodnota ze seznamu</td><td><code>Color IN ('Red', 'Blue')</code></td><td><code>'Product'[Color] IN { "Red", "Blue" }</code></td><td><a href="#sec-tabulky-v-kodu">3.13</a></td></tr>
+          <tr><td>Vyplněná hodnota</td><td><code>Color IS NOT NULL</code></td><td><code>NOT ISBLANK ( 'Product'[Color] )</code></td><td><a href="kapitola_01_uvod.html#sec-blank">kapitola 1</a></td></tr>
+          <tr><td>Text začíná na</td><td><code>Color LIKE 'Bl%'</code></td><td><code>LEFT ( 'Product'[Color], 2 ) = "Bl"</code></td><td>níže</td></tr>
+          <tr><td>Text obsahuje</td><td><code>Color LIKE '%ed%'</code></td><td><code>CONTAINSSTRING ( 'Product'[Color], "ed" )</code></td><td>níže</td></tr>
+          <tr><td>Seskupit a sečíst</td><td><code>GROUP BY</code> + <code>SUM</code></td><td><code>SUMMARIZECOLUMNS</code></td><td><a href="#sec-summarizecolumns">3.10</a></td></tr>
+          <tr><td>Filtr na výsledek skupiny</td><td><code>HAVING SUM(Quantity) &gt; 1000</code></td><td><code>FILTER</code> kolem <code>SUMMARIZECOLUMNS</code></td><td>níže</td></tr>
+          <tr><td>Prvních N řádků</td><td><code>TOP (10) WITH TIES</code></td><td><code>TOPN ( 10, … )</code></td><td><a href="#sec-topn">3.12</a></td></tr>
+          <tr><td>Všechny kombinace</td><td><code>CROSS JOIN</code></td><td><code>CROSSJOIN</code></td><td><a href="#sec-crossjoin">3.11</a></td></tr>
+          <tr><td>Tabulky pod sebe</td><td><code>UNION ALL</code></td><td><code>UNION</code></td><td><a href="#sec-crossjoin">3.11</a></td></tr>
+          <tr><td>Pod sebe bez duplicit</td><td><code>UNION</code></td><td><code>DISTINCT ( UNION ( … ) )</code></td><td><a href="#sec-crossjoin">3.11</a></td></tr>
+          <tr><td>Připojit údaje z jiné tabulky</td><td><code>LEFT JOIN … ON</code></td><td>relace v modelu + <code>RELATED</code></td><td>níže</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Od dotazu k míře</h3>
+      <p>Stejný požadavek zapíšeme třikrát: barvy, kterých se prodalo víc než 1 000 kusů.</p>
+      <div class="tabs">
+        <div class="tab-list">
+          <button class="tab-btn" type="button">SQL</button>
+          <button class="tab-btn" type="button">Dotaz DAX</button>
+          <button class="tab-btn" type="button">Míra ve vizuálu</button>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block" data-lang="SQL"><pre>
+SELECT
+    p.Color,
+    SUM ( s.Quantity ) AS TotalQuantity
+FROM Sales AS s
+    INNER JOIN Product AS p
+        ON p.ProductKey = s.ProductKey
+GROUP BY p.Color
+HAVING SUM ( s.Quantity ) &gt; 1000
+ORDER BY TotalQuantity DESC
+</pre></div>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+EVALUATE
+FILTER (
+    SUMMARIZECOLUMNS (
+        'Product'[Color],
+        "Total Quantity", SUM ( Sales[Quantity] )
+    ),
+    [Total Quantity] &gt; 1000
+)
+ORDER BY [Total Quantity] DESC
+</pre></div>
+          <p><code>FILTER</code> tu pracuje s hotovým výsledkem seskupení, stejně jako <code>HAVING</code>. Spojení tabulek zajistí relace.</p>
+        </div>
+        <div class="tab-panel">
+          <div class="code-block"><pre>
+Total Quantity =
+SUM ( Sales[Quantity] )
+</pre></div>
+          <p>Do míry patří jen samotný výpočet, protože míra vrací jednu hodnotu. Seskupení zajistí sloupec <code>'Product'[Color]</code> ve vizuálu, podmínku nastavíte ve filtru vizuálu a řazení přímo v něm.</p>
+        </div>
+      </div>
+
+      <h3>Pozor, není to totéž</h3>
+
+      <div class="step"><div class="step-num">1</div><div class="step-content"><strong>CONTAINSSTRING hledá kdekoli v textu</strong><code>CONTAINSSTRING ( 'Product'[Color], "Bl" )</code> proto neodpovídá <code>LIKE 'Bl%'</code>, ale <code>LIKE '%Bl%'</code>. Pro začátek textu použijte <code>LEFT</code>, pro konec <code>RIGHT</code>. Liší se i zástupné znaky: libovolný počet znaků je <code>*</code> (v SQL <code>%</code>), právě jeden znak je <code>?</code> (v SQL <code>_</code>).</div></div>
+      <div class="step"><div class="step-num">2</div><div class="step-content"><strong>DISTINCTCOUNT započítá i prázdnou hodnotu</strong><code>COUNT ( DISTINCT Color )</code> v SQL hodnotu NULL vynechá. Stejný výsledek dá v DAX <code>DISTINCTCOUNTNOBLANK</code>.</div></div>
+      <div class="step"><div class="step-num">3</div><div class="step-content"><strong>BLANK se rovná nule</strong>Podmínka <code>Quantity = 0</code> v SQL řádky s NULL nevrátí. V DAX podmínka <code>Sales[Quantity] = 0</code> vrátí nuly i prázdné hodnoty. Jen skutečné nuly najde přísné porovnání <code>Sales[Quantity] == 0</code>.</div></div>
+      <div class="step"><div class="step-num">4</div><div class="step-content"><strong>RELATED není INNER JOIN</strong>Řádek, ke kterému se v druhé tabulce nic nenajde, ve výsledku zůstane a <code>RELATED</code> u něj vrátí BLANK. Chová se tedy jako <code>LEFT JOIN</code>. Pokud takové řádky nechcete, odfiltrujte je.</div></div>
+      <div class="step"><div class="step-num">5</div><div class="step-content"><strong>TOPN může vrátit víc než N řádků</strong>Při shodě na posledním místě vrátí všechny shodné řádky. Obyčejné <code>TOP (10)</code> bez <code>WITH TIES</code> vrátí nejvýš deset.</div></div>
+
+      <div class="collapsible">
+        <div class="collapsible-header">LEFT JOIN bez relace: NATURALLEFTOUTERJOIN</div>
+        <div class="collapsible-body">
+          <p>Občas potřebujete v dotazu připojit tabulku, která v modelu relaci nemá, například plán prodeje zapsaný přímo v kódu. <code>NATURALLEFTOUTERJOIN</code> spojí tabulky podle sloupců se <strong>stejným názvem</strong>:</p>
+          <div class="code-block" data-title="Všechny barvy a k nim plán"><pre>
+EVALUATE
+VAR Colors =
+    SELECTCOLUMNS (
+        VALUES ( 'Product'[Color] ),
+        -- &amp; "" zruší vazbu sloupce na model
+        "Color", 'Product'[Color] &amp; ""
+    )
+VAR Targets =
+    DATATABLE (
+        "Color", STRING,
+        "Target", INTEGER,
+        { { "Red", 1000 }, { "Blue", 800 } }
+    )
+RETURN
+    NATURALLEFTOUTERJOIN ( Colors, Targets )
+ORDER BY [Color]
+</pre></div>
+          <p>Výsledek obsahuje všechny barvy. Sloupec <code>Target</code> je vyplněný jen u červené a modré, jinde je prázdný. Pro vnitřní spojení slouží <code>NATURALINNERJOIN</code>.</p>
+          <div class="callout warning"><div class="callout-icon">⚠️</div><div>Stejný název sloupce nestačí. Sloupec z modelu si pamatuje svůj původ (<em>data lineage</em>), a se sloupcem z <code>DATATABLE</code> by se proto nespojil. Výraz <code>&amp; ""</code> z něj udělá obyčejný text bez původu. Oba sloupce navíc musí mít stejný datový typ.</div></div>
+        </div>
+      </div>
+
+      <div class="callout key"><div class="callout-icon">🔑</div><div>Nepřevádějte SQL řádek po řádku. Nejdřív si řekněte, co je výpočet (to bude míra), podle čeho seskupujete a co filtrujete. Spojení tabulek patří do modelu jako relace.</div></div>
+    </div>
+
+    <!-- 3.16 -->
     <div class="section" id="sec-strankovane" data-toc="Stránkované sestavy">
-      <div class="section-header"><div class="section-num">3.15</div><h2>Dotazy pro stránkované sestavy</h2></div>
+      <div class="section-header"><div class="section-num">3.16</div><h2>Dotazy pro stránkované sestavy</h2></div>
       <p class="lead"><strong>Stránkované sestavy</strong> (<em>paginated reports</em>, soubory .rdl ve formátu Reporting Services) mají pevné rozvržení stránek a slouží k tisku a exportu do PDF nebo Excelu. Data ze sémantického modelu Power BI načítají <strong>dotazem DAX</strong>: datová sada (dataset) sestavy je dotaz s <code>EVALUATE</code>. Zatímco interaktivní sestava si dotazy generuje sama, u stránkované sestavy dotaz píšete nebo skládáte vy.</p>
 
       <h3>Připojení na model Power BI</h3>
@@ -1121,6 +1230,12 @@ ORDER BY 'Date'[Date]
         <button class="hint-toggle" type="button">Zobrazit odpověď</button>
         <div class="hint-content">Parametr se v dotazu zapisuje jako <code>@Nazev</code>, Report Builder k němu sám založí parametr sestavy. V DAX Studiu buď dotaz spustíte přímo s <code>@Nazev</code> a hodnotu zadáte v dialogu, nebo parametr dočasně nahradíte proměnnou v <code>DEFINE VAR</code>. Příkaz <code>DECLARE</code> jako v SQL DAX nemá.</div>
       </div>
+
+      <div class="quiz">
+        <div class="quiz-q">7. Podmínku <code>WHERE Color LIKE 'Bl%'</code> přepíšete jako <code>CONTAINSSTRING ( 'Product'[Color], "Bl" )</code>. Je to totéž?</div>
+        <button class="hint-toggle" type="button">Zobrazit odpověď</button>
+        <div class="hint-content">Není. <code>CONTAINSSTRING</code> najde text kdekoli, odpovídá tedy <code>LIKE '%Bl%'</code>. Začátek textu ověříte podmínkou <code>LEFT ( 'Product'[Color], 2 ) = "Bl"</code>.</div>
+      </div>
     </div>
 
     <div class="collapsible">
@@ -1149,6 +1264,7 @@ ORDER BY 'Date'[Date]
         <li><code>SELECTCOLUMNS</code> a <code>ADDCOLUMNS</code> zachovají počet řádků, <code>SUMMARIZECOLUMNS</code> seskupuje a vynechá prázdné řádky.</li>
         <li><code>TOPN</code> vybírá, ale neřadí. <code>GENERATE</code> vyhodnotí druhou tabulku pro každý řádek první.</li>
         <li>Malé tabulky v kódu: <code>ROW</code> (s názvy), <code>{ }</code> (výrazy bez názvů), <code>DATATABLE</code> (konstanty s typy). <code>DEFINE MEASURE</code> mění míry jen pro dotaz.</li>
+        <li>Dotaz SQL převedete podle tabulky v 3.15. Hlídejte rozdíly: <code>CONTAINSSTRING</code> hledá kdekoli v textu, <code>DISTINCTCOUNT</code> počítá i BLANK a <code>RELATED</code> se chová jako LEFT JOIN.</li>
         <li>Stránkovaná sestava načítá data dotazem DAX; parametry sestavy píšete jako <code>@Nazev</code>, pro test v DAX Studiu poslouží <code>DEFINE VAR</code>.</li>
       </ul>
     </div>
